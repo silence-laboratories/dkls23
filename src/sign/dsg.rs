@@ -569,7 +569,9 @@ fn create_partial_signature(
 fn combine_partial_signature(
     partial_signatures: &[PartialSignature],
 ) -> Result<(Signature, RecoveryId), SignError> {
-    let p0 = &partial_signatures[0];
+    let p0 = partial_signatures
+        .first()
+        .ok_or(SignError::FailedCheck("Empty list of partial signatures"))?;
 
     let mut check = Choice::from(0);
 
@@ -600,7 +602,8 @@ fn combine_partial_signature(
     let is_x_reduced = r_x.to_repr() != r.x();
     let recid = RecoveryId::new(is_y_odd, is_x_reduced);
 
-    let sum_s_1_inv = sum_s_1.invert().unwrap();
+    let sum_s_1_inv = Option::<Scalar>::from(sum_s_1.invert())
+        .ok_or(SignError::FailedCheck("Sum of s_1 is zero"))?;
     let s = sum_s_0 * sum_s_1_inv;
 
     let is_y_odd = recid.is_y_odd() ^ bool::from(s.is_high());
