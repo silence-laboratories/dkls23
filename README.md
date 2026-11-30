@@ -333,6 +333,37 @@ Language-level ownership guarantees alone are insufficient to prevent reuse thro
 
 **When in doubt, discard the pre-signature and generate a new one.** The computational cost of generating a new pre-signature is negligible compared to the consequences of compromising the private signing key.
 
+### Identifiable Abort and Malicious Party Handling
+
+The `AbortProtocolAndBanParty(party_id)` error indicates a malicious protocol violation detected during the SoftSpokenOT extension protocol.
+
+**Ignoring this error or continuing protocol executions with the identified party may lead to gradual leakage and eventual recovery of private key material.**
+
+Upon receiving this error, the application MUST:
+
+- Immediately abort the current protocol execution.
+- Ban the identified malicious party.
+- Immediately terminate all concurrent signing and pre-signing sessions involving the same key share and the malicious party.
+- Prevent new protocol executions involving the affected key share and the banned party, including automatic retries.
+- Enforce the ban across all application instances and persist it across restarts.
+- Register the event as a security incident and notify the appropriate security personnel.
+
+The application MUST ensure that no further protocol messages are generated or transmitted within the affected sessions after the ban is enforced.
+
+The ban MUST be associated with the authenticated party identity, not merely its session-specific index.
+
+#### Recovery and Party Reinstatement
+
+Signing with the banned party MUST NOT resume until:
+
+- A manual security investigation has been completed and the party has been explicitly approved for reinstatement.
+- The Key Refresh (`key_refresh`) protocol has been successfully completed to renew the BaseOT seeds.
+
+All pre-signatures associated with the previous key share MUST be discarded.
+
+If private key compromise cannot be ruled out, Key Refresh alone is insufficient, and a new signing key MUST be generated.
+
+The integrating application is responsible for enforcing these security requirements. The library does not manage application-wide session cancellation, persistent party bans, or party reinstatement.
 
 ### Vulnerability Reporting
 If you discover a vulnerability, please follow the instructions in [SECURITY](SECURITY.md).

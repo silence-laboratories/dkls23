@@ -58,7 +58,28 @@ pub enum SignError {
     #[error("Abort protocol by party {0}")]
     AbortProtocol(usize),
 
-    /// Indicates that a party should be banned and the protocol aborted
+    /// Indicates a malicious protocol violation detected during SoftSpokenOT.
+    ///
+    /// # Security
+    ///
+    /// Upon receiving this error, the caller MUST:
+    ///
+    /// - Immediately abort the current protocol execution.
+    /// - Ban the identified party.
+    /// - Immediately terminate all concurrent signing and pre-signing
+    ///   sessions involving the same key share and the identified party.
+    /// - Prevent further signing sessions with the banned party.
+    /// - Register the event as a security incident.
+    ///
+    /// Ignoring this error may lead to gradual leakage and eventual
+    /// recovery of private key material.
+    ///
+    /// Signing with the banned party MUST NOT resume until a manual
+    /// security investigation has been completed, the party has been
+    /// explicitly approved for reinstatement, and the Key Refresh protocol
+    /// has been successfully executed to renew the BaseOT seeds.
+    ///
+    /// This error MUST NOT be treated as a transient or recoverable failure.
     #[error("Abort the protocol and ban the party {0}")]
     AbortProtocolAndBanParty(u8),
 }
