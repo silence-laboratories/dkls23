@@ -232,7 +232,17 @@ pub mod setup;
 /// Misc helper functions.
 pub mod proto;
 
-/// Seed for our RNG.
+/// Seed used to initialize the protocol's cryptographic RNG.
+///
+/// # Security
+///
+/// Each party MUST independently generate a fresh seed using a
+/// cryptographically secure random number generator (CSPRNG)
+/// for every protocol execution.
+///
+/// Seeds MUST NEVER be reused, shared, or disclosed.
+///
+/// Reusing a seed may compromise the security of the protocol
 pub type Seed = <ChaCha20Rng as SeedableRng>::Seed;
 
 /// Exports a threshold key to a singleton one by consolidating all shares of other nodes.

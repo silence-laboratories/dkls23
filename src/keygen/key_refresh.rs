@@ -250,6 +250,16 @@ impl KeyshareForRefresh {
 }
 
 /// Execute Key Refresh protocol.
+///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
 pub async fn run<R, S>(
     setup: S,
     seed: Seed,

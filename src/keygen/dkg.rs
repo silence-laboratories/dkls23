@@ -55,7 +55,17 @@ where
     f()
 }
 
-/// Seed type for the ChaCha20 random number generator
+/// Seed used to initialize the protocol's cryptographic RNG.
+///
+/// # Security
+///
+/// Each party MUST independently generate a fresh seed using a
+/// cryptographically secure random number generator (CSPRNG)
+/// for every protocol execution.
+///
+/// Seeds MUST NEVER be reused, shared, or disclosed.
+///
+/// Reusing a seed may compromise the security of the protocol
 pub type Seed = <ChaCha20Rng as SeedableRng>::Seed;
 
 use crate::pairs::Pairs;
@@ -97,6 +107,16 @@ pub(crate) struct KeyRefreshData {
 /// * `setup` - The protocol setup configuration
 /// * `seed` - The random seed for cryptographic operations
 /// * `relay` - The message relay for communication between parties
+///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
 ///
 /// # Returns
 ///
@@ -158,6 +178,16 @@ where
 /// * `seed` - The random seed for cryptographic operations
 /// * `relay` - The message relay for communication
 /// * `key_refresh_data` - Optional data for key refresh operations
+///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
 ///
 /// # Returns
 ///
