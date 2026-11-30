@@ -75,6 +75,16 @@ where
 /// * `seed` - The random seed for cryptographic operations
 /// * `relay` - The message relay for communication between parties
 ///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
+///
 /// # Returns
 ///
 /// * `Ok(Some(Keyshare))` - The new key share if the protocol succeeds
@@ -132,6 +142,16 @@ where
 /// * `setup` - The protocol setup configuration
 /// * `seed` - The random seed for cryptographic operations
 /// * `relay` - The message relay for communication between parties
+///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
 ///
 /// # Returns
 ///

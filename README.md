@@ -256,6 +256,23 @@ cargo run --example refresh
 
 ## Security
 
+### Randomness and Seed Security Considerations
+
+The library uses `ChaCha20Rng` initialized with a caller-provided `Seed` to generate cryptographic randomness.
+
+**Each participating party MUST independently generate a fresh, cryptographically secure random seed for every protocol execution.**
+
+The caller MUST ensure that:
+
+- Seeds are generated using a cryptographically secure random number generator (CSPRNG).
+- Seeds are never reused, including across different protocols, failed executions, or retries.
+- Seeds are kept confidential and never shared between parties.
+- Application restarts or state rollback do not cause seed reuse.
+
+Seed reuse, predictability, or disclosure may compromise protocol security and lead to private key leakage.
+
+The library does not enforce these requirements. The caller is responsible for secure seed generation and management.
+
 ### PreSignature Security Considerations
 
 The DKLs23 protocol supports separating the signing process into two phases: pre-signing and signing. This allows computationally expensive operations to be performed before the message to be signed is known.

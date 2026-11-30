@@ -34,6 +34,16 @@ use sl_mpc_mate::coord::Relay;
 /// * `public_key` - The public key to be preserved during migration
 /// * `root_chain_code` - The root chain code to be preserved during migration
 ///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
+///
 /// # Returns
 ///
 /// * `Ok(Keyshare)` - The migrated key share in DKLS23 format

@@ -62,6 +62,16 @@ use crate::pairs::Pairs;
 /// * `seed`: Random seed for generating random values
 /// * `relay`: Message relay for communication between parties
 ///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
+///
 /// # Returns
 ///
 /// A `Result` containing either:
@@ -621,6 +631,16 @@ fn combine_partial_signature(
 /// * `seed`: Random seed for generating random values
 /// * `relay`: Message relay for communication between parties
 ///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
+///
 /// # Returns
 ///
 /// A `Result` containing either:
@@ -672,6 +692,16 @@ pub async fn run<R: Relay, S: SignSetupMessage>(
 /// * `seed`: Random seed for generating random values
 /// * `relay`: Message relay for communication between parties
 ///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
+///
 /// # Returns
 ///
 /// A `Result` containing either:
@@ -707,6 +737,16 @@ async fn run_inner<R: Relay, S: SignSetupMessage>(
 /// * `setup`: Setup parameters for the protocol
 /// * `seed`: Random seed for generating random values
 /// * `relay`: Message relay for communication between parties
+///
+/// # Security
+///
+/// A fresh, cryptographically secure random `seed` MUST be generated
+/// independently by each party for every protocol execution.
+///
+/// The seed MUST remain secret and MUST NOT be reused, even if
+/// a previous execution failed or was aborted.
+///
+/// Reusing a seed may compromise the security of the protocol.
 ///
 /// # Returns
 ///
