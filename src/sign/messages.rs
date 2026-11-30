@@ -133,6 +133,31 @@ pub struct SignMsg4 {
 /// This structure contains all the necessary information from the pre-signature
 /// phase that will be needed to complete the signature in the finish phase.
 ///
+/// # Security
+///
+/// A `PreSign` is a strictly single-use cryptographic resource and MUST NEVER
+/// be reused across multiple signing executions.
+///
+/// Reusing a pre-signature may lead to the leakage or complete recovery
+/// of the underlying private signing key.
+///
+/// The caller MUST ensure that:
+///
+/// - Each pre-signature is used for at most one signing execution.
+/// - The pre-signature is permanently marked as consumed before signing.
+/// - The pre-signature is never reused, even if signing fails or is aborted.
+/// - No concurrent signing executions use the same pre-signature.
+///
+/// These requirements apply to all copies and serialized representations
+/// of the same pre-signature.
+///
+/// The library does not enforce one-time usage. The caller is responsible
+/// for preventing reuse, including reuse caused by application crashes,
+/// retries, or state rollback.
+///
+/// If the consumption status of a pre-signature is uncertain,
+/// it MUST be discarded.
+///
 /// # Memory Layout
 ///
 /// The structure is marked with `#[repr(C)]` to ensure a stable memory layout

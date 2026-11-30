@@ -36,6 +36,8 @@ This is a production-ready, audited implementation that powers the [Silent Shard
 
 - Distributed Key Generation (DKG)
 - Distributed Signature Generation (DSG)
+- Pre-signing with
+    [single-use security requirements](#presignature-security-considerations)
 - Key refresh
 - Import a singleton key and distribute it among parties
 - Export a threshold key to a singleton one
@@ -254,6 +256,68 @@ cargo run --example refresh
 
 ## Security
 
+### PreSignature Security Considerations
+
+The DKLs23 protocol supports separating the signing process into two phases: pre-signing and signing. This allows computationally expensive operations to be performed before the message to be signed is known.
+
+However, using pre-signatures introduces additional security requirements that must be enforced by the application integrating this library.
+
+#### Critical Security Warning
+
+**A `PreSign` MUST NEVER be used more than once.**
+
+Reusing a pre-signature across multiple signing executions may lead to the leakage or complete recovery of the underlying private signing key, compromising the security of the entire threshold signature scheme.
+
+This restriction applies even if:
+
+- The same message is being signed.
+- The previous signing attempt failed or was aborted.
+- The signing session timed out.
+- No valid signature was produced.
+- The application crashed during signing.
+
+Once a pre-signature has been allocated to a signing execution, it MUST be considered permanently consumed.
+
+#### PreSignature Lifecycle
+
+The application MUST enforce a strictly one-time lifecycle for each pre-signature:
+
+`Generated → Available → Consumed → Destroyed`
+
+The transition from `Available` to `Consumed` MUST be atomic and irreversible, and must occur **before** initiating the signing protocol.
+
+A consumed pre-signature MUST NEVER transition back to the available state.
+
+#### Application-Level Requirements
+
+Applications integrating this library MUST ensure the following:
+
+- **Unique identification:** Assign a unique identifier to each logical pre-signature and maintain its consumption state.
+- **Atomic consumption:** Prevent multiple threads, processes, or distributed application instances from consuming the same pre-signature.
+- **Persistent state:** Persist consumption state before initiating the signing protocol to prevent reuse after application crashes or restarts.
+- **Rollback protection:** Ensure that restoring database snapshots, backups, or previous application states cannot make consumed pre-signatures available again.
+- **Failure handling:** Permanently discard pre-signatures associated with failed, aborted, or timed-out signing sessions.
+- **Retry handling:** Always generate or allocate a fresh pre-signature when retrying a signing operation.
+- **Session binding:** Ensure that all participating parties use their corresponding pre-signature shares within the same signing session.
+- **Secure storage:** Protect pre-signature material against unauthorized access, copying, modification, and disclosure.
+- **Secure disposal:** Remove consumed pre-signature material when it is no longer required, while preserving sufficient consumption metadata to prevent reuse.
+
+#### Crash Recovery
+
+If the application cannot reliably determine whether a pre-signature has already been used, it MUST treat that pre-signature as consumed and permanently discard it.
+
+When recovering from a backup or restoring application state, all pre-signatures whose consumption status cannot be independently verified MUST be invalidated.
+
+#### Responsibility
+
+The application integrating this library is responsible for enforcing the one-time usage of pre-signatures across all signing sessions, application instances, and persistent storage systems.
+
+Language-level ownership guarantees alone are insufficient to prevent reuse through serialization, duplication, distributed execution, or state rollback.
+
+**When in doubt, discard the pre-signature and generate a new one.** The computational cost of generating a new pre-signature is negligible compared to the consequences of compromising the private signing key.
+
+
+### Vulnerability Reporting
 If you discover a vulnerability, please follow the instructions in [SECURITY](SECURITY.md).
 
 ## Security Audit
