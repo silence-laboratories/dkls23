@@ -476,6 +476,29 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
 /// and creates a partial signature that can be combined with other
 /// partial signatures to form the final signature.
 ///
+/// # Security
+///
+/// A `PreSign` MUST NEVER be used more than once.
+///
+/// Reusing a pre-signature may result in the leakage or complete
+/// recovery of the underlying private signing key.
+///
+/// The caller MUST ensure that:
+///
+/// - Each pre-signature is used for at most one signing execution.
+/// - The pre-signature is permanently marked as consumed before
+///   invoking this function.
+/// - Concurrent signing executions cannot use the same pre-signature.
+/// - The pre-signature is never reused, even if this function returns
+///   an error or the signing protocol is aborted.
+///
+/// This function does not enforce one-time usage of pre-signatures.
+/// The caller is responsible for preventing reuse, including reuse
+/// caused by application crashes, retries, or state rollback.
+///
+/// If the consumption status of a pre-signature is uncertain,
+/// it MUST be discarded.
+///
 /// # Arguments
 ///
 /// * `pre_sign_result`: The pre-signature result from the pre-signature phase
@@ -767,6 +790,29 @@ pub async fn finish<R: Relay, S: FinalSignSetupMessage>(
 ///
 /// This function implements the core logic of the finish phase,
 /// where parties use a pre-signature to generate the final signature.
+///
+/// # Security
+///
+/// A `PreSign` MUST NEVER be used more than once.
+///
+/// Reusing a pre-signature may result in the leakage or complete
+/// recovery of the underlying private signing key.
+///
+/// The caller MUST ensure that:
+///
+/// - Each pre-signature is used for at most one signing execution.
+/// - The pre-signature is permanently marked as consumed before
+///   invoking this function.
+/// - Concurrent signing executions cannot use the same pre-signature.
+/// - The pre-signature is never reused, even if this function returns
+///   an error or the signing protocol is aborted.
+///
+/// This function does not enforce one-time usage of pre-signatures.
+/// The caller is responsible for preventing reuse, including reuse
+/// caused by application crashes, retries, or state rollback.
+///
+/// If the consumption status of a pre-signature is uncertain,
+/// it MUST be discarded.
 ///
 /// # Type Parameters
 ///
