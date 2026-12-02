@@ -97,11 +97,14 @@ where
             #[cfg(feature = "tracing")]
             tracing::debug!("sending abort message");
 
-            relay.send(abort_msg).await?;
+            // ignore error of sending abort message
+            let _ = relay.send(abort_msg).await;
 
             return Err(err_message);
         }
     };
+
+    let _ = relay.close().await;
 
     Ok(new_keyshare)
 }
