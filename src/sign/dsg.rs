@@ -774,7 +774,8 @@ pub async fn pre_signature<R: Relay, S: PreSignSetupMessage>(
         Err(SignError::AbortProtocol(p)) => Err(SignError::AbortProtocol(p)),
         Err(SignError::SendMessage) => Err(SignError::SendMessage),
         Err(err) => {
-            relay.send(abort_msg).await?;
+            // ignore error of sending abort message
+            let _ = relay.send(abort_msg).await;
             Err(err)
         }
     };
