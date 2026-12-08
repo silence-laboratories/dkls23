@@ -346,11 +346,18 @@ where
         }
     }
 
-    let final_session_id: [u8; 32] = sid_i_list
-        .iter()
-        .fold(Sha256::new(), |hash, sid| hash.chain_update(sid))
-        .finalize()
-        .into();
+    let final_session_id: [u8; 32] = {
+        let mut h = Sha256::new();
+        h.update(QC_LABEL);
+        h.update([setup.new_threshold()]);
+        h.update(expected_public_key.to_bytes());
+        for (idx, sid) in sid_i_list.iter().enumerate() {
+            h.update((idx as u64).to_be_bytes());
+            h.update(sid);
+            h.update(commitment1_list[idx]);
+        }
+        h.finalize().into()
+    };
 
     // Old party_i sends p2p commit values to new parties
     let mut p_i_list: Pairs<Scalar, u8> = Pairs::new();
