@@ -12,6 +12,13 @@ use super::*;
 /// * `SK` - The type of signing key used for message signatures
 /// * `VK` - The type of verifying key used to verify message signatures
 /// * `MS` - The type of message signature
+///
+/// # Security
+///
+/// The default type parameters (`NoSigningKey`, `NoVerifyingKey`,
+/// `NoSignature`) disable message authentication. Use them only when every
+/// pair of parties is connected by a mutually authenticated end-to-end
+/// channel; see [`NoVerifyingKey`].
 pub struct KeyExportReceiver<
     SK = NoSigningKey,
     VK = NoVerifyingKey,

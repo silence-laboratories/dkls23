@@ -14,7 +14,7 @@
 use core::{mem, ops::Deref};
 
 use derivation_path::DerivationPath;
-use k256::{NonZeroScalar, ProjectivePoint, Scalar};
+use k256::{elliptic_curve::Group, NonZeroScalar, ProjectivePoint, Scalar};
 use zeroize::ZeroizeOnDrop;
 
 use sl_oblivious::soft_spoken::{ReceiverOTSeed, SenderOTSeed};
@@ -118,12 +118,19 @@ impl Keyshare {
             return false;
         }
 
+        // also guarantees total_parties >= 2, required by calculate_size()
         if info.threshold < 2 || info.threshold > info.total_parties {
             return false;
         }
 
-        if decode_point(&info.public_key).is_none() {
+        // party_id indexes per-party data
+        if info.party_id >= info.total_parties {
             return false;
+        }
+
+        match decode_point(&info.public_key) {
+            Some(pk) if !bool::from(pk.is_identity()) => {}
+            _ => return false,
         }
 
         if decode_scalar(&info.s_i).is_none() {
@@ -134,6 +141,35 @@ impl Keyshare {
         let size = Self::calculate_size(info.total_parties, extra);
 
         if size != buffer.len() {
+            return false;
+        }
+
+        // validate per-party data used by the accessors
+        let n = info.total_parties as usize;
+        let each: &[details::EachParty] = match bytemuck::try_cast_slice(
+            &buffer[Self::INFO..][..Self::EACH * n],
+        ) {
+            Ok(each) => each,
+            Err(_) => return false,
+        };
+
+        let mut x_i_bytes: Vec<&ScalarBytes> = Vec::with_capacity(n);
+        for party in each {
+            // x_i must be a canonical non-zero scalar
+            if decode_nonzero(&party.x_i).is_none() {
+                return false;
+            }
+            x_i_bytes.push(&party.x_i);
+
+            match decode_point(&party.big_s) {
+                Some(s) if !bool::from(s.is_identity()) => {}
+                _ => return false,
+            }
+        }
+
+        // x_i must be unique; canonical encoding makes byte equality exact
+        x_i_bytes.sort_unstable();
+        if x_i_bytes.windows(2).any(|w| w[0] == w[1]) {
             return false;
         }
 
@@ -179,7 +215,9 @@ impl Keyshare {
 
     /// Returns the public key as a `ProjectivePoint`.
     pub fn public_key(&self) -> ProjectivePoint {
-        decode_point(&self.info().public_key).unwrap()
+        // validated by is_valid_buffer() or set by the protocol
+        decode_point(&self.info().public_key)
+            .expect("key share public key is validated")
     }
 
     /// Returns a vector of ranks for all parties.
@@ -192,13 +230,14 @@ impl Keyshare {
     /// Returns a vector of x-coordinates for all parties.
     pub fn x_i_list(&self) -> Vec<NonZeroScalar> {
         (0..self.info().total_parties)
-            .map(|p| decode_nonzero(&self.each(p).x_i).unwrap())
+            .map(|p| self.get_x_i(p))
             .collect()
     }
 
     pub(crate) fn get_x_i(&self, party_id: u8) -> NonZeroScalar {
-        NonZeroScalar::new(decode_scalar(&self.each(party_id).x_i).unwrap())
-            .unwrap()
+        // validated by is_valid_buffer() or set by the protocol
+        decode_nonzero(&self.each(party_id).x_i)
+            .expect("key share x_i is validated")
     }
 
     /// Returns true if all parties have rank zero.
@@ -222,7 +261,8 @@ impl Keyshare {
 
     /// Returns the secret scalar s_i for this party.
     pub fn s_i(&self) -> Scalar {
-        decode_scalar(&self.info().s_i).unwrap()
+        // validated by is_valid_buffer() or set by the protocol
+        decode_scalar(&self.info().s_i).expect("key share s_i is validated")
     }
 
     /// Returns the user-defined data embedded in the key share.
@@ -307,7 +347,9 @@ impl Keyshare {
     /// # Arguments
     /// * `party_id` - ID of the party
     pub fn big_s(&self, party_id: u8) -> ProjectivePoint {
-        decode_point(&self.each(party_id).big_s).unwrap()
+        // validated by is_valid_buffer() or set by the protocol
+        decode_point(&self.each(party_id).big_s)
+            .expect("key share big_s is validated")
     }
 
     fn get_idx_from_id(&self, party_id: u8) -> usize {
@@ -419,5 +461,49 @@ impl Keyshare {
             self.root_chain_code(),
             chain_path,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::keygen::utils::gen_keyshares;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn from_bytes_rejects_malformed_fields() {
+        let shares = gen_keyshares(2, 3, None).await;
+        let valid = shares[0].as_ref().clone();
+        assert!(Keyshare::from_bytes(valid.as_slice()).is_some());
+
+        let reject = |f: &dyn Fn(&mut Keyshare)| {
+            let mut ks = valid.clone();
+            f(&mut ks);
+            assert!(Keyshare::from_bytes(ks.as_slice()).is_none());
+            assert!(Keyshare::from_vec(ks.as_slice().to_vec()).is_err());
+        };
+
+        // party_id out of range
+        reject(&|ks| ks.info_mut().party_id = ks.info().total_parties);
+        // identity public key
+        reject(&|ks| {
+            ks.info_mut().public_key =
+                encode_point(&ProjectivePoint::IDENTITY)
+        });
+        // zero x_i
+        reject(&|ks| ks.each_mut(1).x_i = [0u8; 32]);
+        // non-canonical x_i
+        reject(&|ks| ks.each_mut(1).x_i = [0xffu8; 32]);
+        // duplicate x_i
+        reject(&|ks| {
+            let x_i = ks.each(0).x_i;
+            ks.each_mut(1).x_i = x_i;
+        });
+        // invalid big_s point
+        reject(&|ks| ks.each_mut(2).big_s = [0xffu8; 33]);
+        // identity big_s
+        reject(&|ks| {
+            ks.each_mut(2).big_s = encode_point(&ProjectivePoint::IDENTITY)
+        });
     }
 }

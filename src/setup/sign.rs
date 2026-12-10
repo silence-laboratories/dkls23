@@ -32,6 +32,13 @@ const DEFAULT_TTL: u64 = 100; // smaller timeout might fail tests
 /// * `VK` - The type of verifying key used to verify message signatures
 /// * `MS` - The type of message signature
 /// * `KS` - The type of keyshare used in the protocol
+///
+/// # Security
+///
+/// The default type parameters (`NoSigningKey`, `NoVerifyingKey`,
+/// `NoSignature`) disable message authentication. Use them only when every
+/// pair of parties is connected by a mutually authenticated end-to-end
+/// channel; see [`NoVerifyingKey`].
 pub struct SetupMessage<
     SK = NoSigningKey,
     VK = NoVerifyingKey,

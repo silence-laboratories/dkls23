@@ -117,6 +117,19 @@ pub fn combine_shares(
 ///
 /// Encrypt `s_i` and send as a P2P message to an a party combining keyshares.
 ///
+/// # Security
+///
+/// The message carries this party's secret share, encrypted to
+/// `setup.receiver_public_key()`. The holder of the matching private key
+/// learns the full private key once it has threshold-many shares.
+///
+/// The library does not authorize exports. Before calling this function
+/// the application MUST verify that the receiver key belongs to an
+/// authorized recipient and that the export was approved by the policy
+/// that governs the key.
+///
+/// The message is encrypted but not signed. The receiver checks each share
+/// against the public shares stored in its key share.
 pub fn export_keyshare<S, R>(mut rng: R, setup: &S) -> Option<Vec<u8>>
 where
     S: KeyExporterSetupMessage<PublicKey, Keyshare>,
@@ -173,6 +186,13 @@ pub fn decrypt_share(
 }
 
 /// Receive exported key shares, combine them and calculate private key.
+///
+/// Each share is checked against the public share of the claimed party
+/// stored in the receiver's key share. A share that cannot be decrypted,
+/// has an out-of-range or repeated party id, or does not match fails the
+/// export with [`KeyExportError::InvalidMessage`].
+///
+/// The returned private key is secret: wipe it after use.
 pub async fn receive_keyshares<S, R>(
     setup: S,
     relay: R,
@@ -203,8 +223,11 @@ where
             rank_list[share.party_id as usize] as usize,
         ),
     );
-    let mut s_i_list =
-        Pairs::new_with_item(share.party_id as usize, share.s_i());
+    // All shares together reveal the private key: wipe them on return.
+    let mut s_i_list = Zeroizing::new(Pairs::new_with_item(
+        share.party_id as usize,
+        share.s_i(),
+    ));
 
     let mut round = Round::new(
         setup.total_participants() - 1,
@@ -229,6 +252,19 @@ where
         let (s_i, party_id) =
             decrypt_share(msg, setup.receiver_private_key())
                 .ok_or(KeyExportError::InvalidMessage)?;
+        let s_i = Zeroizing::new(s_i);
+
+        // Export messages are not signed. Bind the claimed party id and
+        // share to the receiver's own key share instead:
+        // big_s(party_id) = G * s_i is fixed at key generation, so only
+        // the holder of that share can produce a matching value.
+        if party_id >= share.total_parties
+            || party_id == share.party_id
+            || s_i_list.iter().any(|&(id, _)| id == party_id as usize)
+            || ProjectivePoint::GENERATOR * *s_i != share.big_s(party_id)
+        {
+            return Err(KeyExportError::InvalidMessage);
+        }
 
         let x_j = x_i_list
             .get(party_id as usize)
@@ -237,11 +273,12 @@ where
             .get(party_id as usize)
             .ok_or(KeyExportError::InvalidMessage)?;
         x_i_list_2.push(party_id as usize, (*x_j, *rank_j as usize));
-        s_i_list.push(party_id as usize, s_i);
+        s_i_list.push(party_id as usize, *s_i);
     }
 
+    let s_i_values = Zeroizing::new(s_i_list.remove_ids());
     let private_key =
-        combine_shares(&x_i_list_2.remove_ids(), &s_i_list.remove_ids(), &pk)
+        combine_shares(&x_i_list_2.remove_ids(), &s_i_values, &pk)
             .ok_or(KeyExportError::PublicKeyMismatch)?;
 
     Ok(private_key)
@@ -266,7 +303,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    use k256::{NonZeroScalar, ProjectivePoint};
+    use std::sync::Arc;
+
+    use k256::{NonZeroScalar, ProjectivePoint, Scalar};
     use rand::seq::SliceRandom;
     use x25519_dalek::ReusableSecret;
 
@@ -274,7 +313,8 @@ mod tests {
 
     use crate::{
         key_import::ecdsa_secret_shares,
-        keygen::utils::gen_keyshares,
+        keygen::{utils::gen_keyshares, Keyshare},
+        proto::encode_scalar,
         setup::{
             key_export::{
                 exporter::KeyExporter, receiver::KeyExportReceiver,
@@ -284,7 +324,8 @@ mod tests {
     };
 
     use super::{
-        combine_shares, export_keyshare, receive_keyshares, PublicKey,
+        combine_shares, export_keyshare, receive_keyshares, KeyExportError,
+        PublicKey,
     };
 
     #[test]
@@ -390,5 +431,94 @@ mod tests {
                 assert_eq!(ProjectivePoint::GENERATOR * sk, pk);
             }
         }
+    }
+
+    /// Runs an export to the holder of `receiver`, with `exporters[i]`
+    /// exporting from slot `i + 1`.
+    async fn export_from(
+        receiver: Arc<Keyshare>,
+        exporters: Vec<Arc<Keyshare>>,
+    ) -> Result<Scalar, KeyExportError> {
+        let mut rng = rand::thread_rng();
+        let inst = rand::random();
+        let n = exporters.len() + 1;
+        let vk: Vec<NoVerifyingKey> =
+            (0..n).map(NoVerifyingKey::new).collect();
+
+        let enc_key = ReusableSecret::random_from_rng(&mut rng);
+        let enc_pub_key = PublicKey::from(&enc_key);
+
+        let relay = SimpleMessageRelay::new();
+        for (i, share) in exporters.into_iter().enumerate() {
+            let setup = KeyExporter::new(
+                InstanceId::new(inst),
+                NoSigningKey,
+                i + 1,
+                vk.clone(),
+                share,
+                enc_pub_key,
+            );
+            relay.send(export_keyshare(&mut rng, &setup).unwrap());
+        }
+
+        let recv = <KeyExportReceiver>::new(
+            InstanceId::new(inst),
+            NoSigningKey,
+            0,
+            vk,
+            receiver,
+            enc_key,
+        );
+
+        receive_keyshares(recv, relay.connect()).await
+    }
+
+    fn with_info(
+        share: &Arc<Keyshare>,
+        f: impl FnOnce(&mut Keyshare),
+    ) -> Arc<Keyshare> {
+        let mut share = share.as_ref().clone();
+        f(&mut share);
+        Arc::new(share)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn invalid_shares_are_rejected() {
+        let shares = gen_keyshares(2, 3, None).await;
+
+        // valid export
+        let sk = export_from(shares[0].clone(), vec![shares[1].clone()])
+            .await
+            .unwrap();
+        assert_eq!(ProjectivePoint::GENERATOR * sk, shares[0].public_key());
+
+        let invalid = |exporters: Vec<Arc<Keyshare>>| {
+            let receiver = shares[0].clone();
+            async move {
+                assert!(matches!(
+                    export_from(receiver, exporters).await,
+                    Err(KeyExportError::InvalidMessage)
+                ));
+            }
+        };
+
+        // share does not match big_s of the claimed party
+        invalid(vec![with_info(&shares[1], |ks| {
+            ks.info_mut().s_i = encode_scalar(&Scalar::ONE)
+        })])
+        .await;
+
+        // claims the receiver's own party id
+        invalid(vec![with_info(&shares[1], |ks| ks.info_mut().party_id = 0)])
+            .await;
+
+        // party id out of range
+        invalid(vec![with_info(&shares[1], |ks| {
+            ks.info_mut().party_id = 200
+        })])
+        .await;
+
+        // the same share exported twice
+        invalid(vec![shares[1].clone(), shares[1].clone()]).await;
     }
 }
