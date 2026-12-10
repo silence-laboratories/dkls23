@@ -254,6 +254,8 @@ cargo run --example refresh
 
 </table>
 
+Sender authenticity is provided only when the setup messages are configured with a real signature scheme. The default setup types disable it; see [Message Authentication and Setup Types](#message-authentication-and-setup-types).
+
 ## Security
 
 ### Randomness and Seed Security Considerations
@@ -365,6 +367,19 @@ If private key compromise cannot be ruled out, Key Refresh alone is insufficient
 
 The integrating application is responsible for enforcing these security requirements. The library does not manage application-wide session cancellation, persistent party bans, or party reinstatement.
 
+### Message Authentication and Setup Types
+
+Every setup message type is generic over a signing key, a verifying key and a signature type. Broadcast and abort messages are authenticated with this signature scheme. The parties' X25519 encryption keys, which protect all peer-to-peer messages, are exchanged in these broadcast messages, so the security of the peer-to-peer channels depends on it as well.
+
+**The default type parameters `NoSigningKey`, `NoVerifyingKey` and `NoSignature` disable message authentication.** All examples and tests use them. With these types, anyone who can modify messages in transit, including the message relay, can replace the parties' encryption keys during key generation, read and re-encrypt all peer-to-peer messages, and learn every key share and the private key. TLS between a party and the relay does not prevent this, because the relay itself is the attacker.
+
+Applications integrating this library MUST either:
+
+- **Use a real signature scheme** (for example Ed25519), with a distinct signing key per party and the verifying keys of all parties distributed over an authenticated channel before the protocol starts; or
+- **Use the `No*` types only** if every pair of parties is connected by a mutually authenticated end-to-end channel that the relay cannot read or modify.
+
+The library does not enforce this choice. Using the default types over an untrusted relay or network voids the security of all protocols in this library.
+
 ### Message Delivery, Timeouts and Relay Requirements
 
 Protocol messages are addressed by a message ID derived from the instance ID, the sender's and receiver's verifying keys, and the message tag. These values are not secret, so any party that can publish to the relay can compute the ID of any message in a session.
@@ -373,7 +388,7 @@ If a message with a valid ID but invalid content (wrong size, invalid signature 
 
 **A relay that keeps only the first message published under an ID (as the bundled relays do) never delivers the genuine message in this case, and the session waits until the relay or the caller gives up.**
 
-With real message signing keys this affects liveness only: a forged message is rejected by signature or authenticated-encryption checks and is never used in the computation. With the unauthenticated `NoSigningKey` / `NoVerifyingKey` setup types, broadcast messages are not authenticated, and a forged message of the correct size is accepted as genuine. These types MUST NOT be used in production.
+With real message signing keys this affects liveness only: a forged message is rejected by signature or authenticated-encryption checks and is never used in the computation. With the unauthenticated `NoSigningKey` / `NoVerifyingKey` setup types, broadcast messages are not authenticated, and a forged message of the correct size is accepted as genuine (see [Message Authentication and Setup Types](#message-authentication-and-setup-types)).
 
 Applications integrating this library MUST:
 
