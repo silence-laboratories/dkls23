@@ -10,7 +10,7 @@ use k256::{
     NonZeroScalar, ProjectivePoint, Scalar,
 };
 
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use sl_mpc_mate::coord::*;
 
@@ -22,6 +22,28 @@ use crate::{
     setup::KeygenSetupMessage,
     Seed,
 };
+
+/// Cursor over an input buffer; every read is bounds-checked.
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        if self.0.len() < len {
+            return None;
+        }
+        let (head, tail) = self.0.split_at(len);
+        self.0 = tail;
+        Some(head)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+
+    fn array32(&mut self) -> Option<[u8; 32]> {
+        self.take(32)?.try_into().ok()
+    }
+}
 
 /// Keyshare for refresh of a party.
 #[derive(Clone, Zeroize)]
@@ -129,14 +151,85 @@ impl KeyshareForRefresh {
         }
     }
 
-    ///  Serialize KeyshareForRefresh to bytes
-    ///  Used to send KeyshareForRefresh to other parties, for key-import
+    /// Checks that the fields are consistent with each other.
+    ///
+    /// Called by [`from_bytes`](Self::from_bytes) and [`run`]. Use it to
+    /// check a value built with [`new`](Self::new).
+    pub fn validate(&self) -> Result<(), KeygenError> {
+        let invalid = Err(KeygenError::InvalidKeyRefresh);
+        let n = self.rank_list.len();
+
+        if !(2..=u8::MAX as usize).contains(&n) {
+            return invalid;
+        }
+        if self.threshold < 2 || self.threshold as usize > n {
+            return invalid;
+        }
+        if self.party_id as usize >= n {
+            return invalid;
+        }
+        if self.public_key == ProjectivePoint::IDENTITY {
+            return invalid;
+        }
+
+        // lost ids: in range and unique
+        let mut seen = [false; 256];
+        for &id in &self.lost_keyshare_party_ids {
+            if id as usize >= n
+                || core::mem::replace(&mut seen[id as usize], true)
+            {
+                return invalid;
+            }
+        }
+        // enough remaining shares to recover the key (same rule as DKG)
+        if self.lost_keyshare_party_ids.len() > n - self.threshold as usize {
+            return invalid;
+        }
+
+        // A party either holds its share (s_i and x_i_list) or is listed
+        // as lost (neither). Anything else is ambiguous.
+        let is_lost = seen[self.party_id as usize];
+        match (&self.s_i, &self.x_i_list) {
+            (Some(_), Some(x_i_list)) if !is_lost => {
+                if x_i_list.len() != n {
+                    return invalid;
+                }
+                let mut reprs: Vec<_> =
+                    x_i_list.iter().map(|x| x.to_repr()).collect();
+                reprs.sort_unstable();
+                if reprs.windows(2).any(|w| w[0] == w[1]) {
+                    return invalid;
+                }
+            }
+            (None, None) if is_lost => {}
+            _ => return invalid,
+        }
+
+        Ok(())
+    }
+
+    /// Serializes the key share for refresh.
+    ///
+    /// # Security
+    ///
+    /// The encoding contains the secret share `s_i` in clear. Store it
+    /// only encrypted, wipe the returned buffer after use, and never send
+    /// it to other parties.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a list has more than 255 entries. Values produced by
+    /// `from_keyshare` and `from_bytes` never do; check
+    /// [`validate`](Self::validate) for values built with `new`.
     pub fn to_bytes(&self) -> Vec<u8> {
+        let len_u8 =
+            |len: usize| u8::try_from(len).expect("at most 255 entries");
+
         let mut bytes = Vec::with_capacity(self.size());
 
         bytes.push(self.party_id);
 
-        bytes.push(self.rank_list.len() as u8);
+        bytes.push(len_u8(self.rank_list.len()));
         bytes.extend_from_slice(&self.rank_list);
 
         bytes.push(self.threshold);
@@ -153,7 +246,7 @@ impl KeyshareForRefresh {
         }
 
         if let Some(x_i_list) = &self.x_i_list {
-            bytes.push(x_i_list.len() as u8);
+            bytes.push(len_u8(x_i_list.len()));
             for x_i in x_i_list {
                 bytes.extend_from_slice(&x_i.to_bytes());
             }
@@ -161,71 +254,79 @@ impl KeyshareForRefresh {
             bytes.push(0);
         }
 
-        bytes.push(self.lost_keyshare_party_ids.len() as u8);
+        bytes.push(len_u8(self.lost_keyshare_party_ids.len()));
         bytes.extend_from_slice(&self.lost_keyshare_party_ids);
 
         bytes
     }
 
-    /// Deserialize KeyshareForRefresh from bytes
+    /// Deserializes and validates a key share for refresh.
+    ///
+    /// Returns `None` if the encoding is malformed, has trailing bytes,
+    /// contains a non-canonical scalar or point, or fails
+    /// [`validate`](Self::validate).
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let offset = std::cell::Cell::new(0usize);
+        let mut r = Reader(bytes);
 
-        let read_data = |num_bytes: u8| {
-            let len = num_bytes as usize;
-            let off = offset.replace(offset.get() + len);
-            bytes.get(off..off + len)
-        };
+        let party_id = r.byte()?;
 
-        let read_byte = || read_data(1).map(|b| b[0]);
+        let rank_list_len = r.byte()? as usize;
+        let rank_list = r.take(rank_list_len)?.to_vec();
 
-        let party_id = read_byte()?;
+        let threshold = r.byte()?;
 
-        let rank_list_len = read_byte()?;
-        let rank_list = read_data(rank_list_len)?;
-
-        let threshold = read_byte()?;
-
-        let public_key = read_data(33).and_then(|b| {
+        let public_key = r.take(33).and_then(|b| {
             ProjectivePoint::from_bytes(b.into()).into_option()
         })?;
 
-        let root_chain_code: [u8; 32] = read_data(32)?.try_into().ok()?;
+        let root_chain_code = r.array32()?;
 
-        let s_i = if read_byte()? == 1 {
-            let s_i_bytes: [u8; 32] = read_data(32)?.try_into().ok()?;
-            Scalar::from_repr(s_i_bytes.into()).into()
-        } else {
-            None
+        let s_i = match r.byte()? {
+            0 => None,
+            1 => {
+                let s_i_bytes = Zeroizing::new(r.array32()?);
+                // a non-canonical scalar is an error, not a lost share
+                Some(Option::<Scalar>::from(Scalar::from_repr(
+                    (*s_i_bytes).into(),
+                ))?)
+            }
+            _ => return None,
         };
 
-        let x_i_list_len = read_byte()?;
-        let x_i_list = if x_i_list_len != 0 {
-            let mut x_i_list = Vec::with_capacity(x_i_list_len as usize);
+        let x_i_list_len = r.byte()? as usize;
+        let x_i_list = if x_i_list_len == 0 {
+            None
+        } else {
+            let mut x_i_list = Vec::with_capacity(x_i_list_len);
             for _ in 0..x_i_list_len {
-                let x_i_bytes: [u8; 32] = read_data(32)?.try_into().ok()?;
-                let x_i: NonZeroScalar =
-                    Option::from(NonZeroScalar::from_repr(x_i_bytes.into()))?;
+                let x_i: NonZeroScalar = Option::from(
+                    NonZeroScalar::from_repr(r.array32()?.into()),
+                )?;
                 x_i_list.push(x_i);
             }
             Some(x_i_list)
-        } else {
-            None
         };
 
-        let lost_keyshare_party_ids_len = read_byte()?;
-        let lost_keyshare_party_ids = read_data(lost_keyshare_party_ids_len)?;
+        let lost_len = r.byte()? as usize;
+        let lost_keyshare_party_ids = r.take(lost_len)?.to_vec();
 
-        Some(Self {
-            rank_list: rank_list.to_vec(),
+        // no trailing bytes
+        if !r.0.is_empty() {
+            return None;
+        }
+
+        let share = Self {
+            rank_list,
             threshold,
             public_key,
             root_chain_code,
             s_i,
             x_i_list,
-            lost_keyshare_party_ids: lost_keyshare_party_ids.to_vec(),
+            lost_keyshare_party_ids,
             party_id,
-        })
+        };
+
+        share.validate().is_ok().then_some(share)
     }
 
     fn size(&self) -> usize {
@@ -273,16 +374,32 @@ where
     let abort_msg = create_abort_message(&setup);
     let mut relay = FilteredMsgRelay::new(relay);
 
+    // Reject inconsistent input before any computation. Peers are told
+    // to abort instead of waiting for a timeout.
+    let checked = old_keyshare.validate().and_then(|()| {
+        if old_keyshare.rank_list.len() == setup.total_participants() {
+            Ok(())
+        } else {
+            Err(KeygenError::InvalidKeyRefresh)
+        }
+    });
+    if let Err(err) = checked {
+        let _ = relay.send(abort_msg).await;
+        let _ = relay.close().await;
+        return Err(err);
+    }
+
     let my_party_id = old_keyshare.party_id;
     let n = setup.total_participants();
 
     let mut s_i_0 = Scalar::ZERO;
-    if old_keyshare.s_i.is_some() && old_keyshare.x_i_list.is_some() {
+    if let (Some(s_i), Some(x_i_list)) =
+        (&old_keyshare.s_i, &old_keyshare.x_i_list)
+    {
         // calculate additive share s_i_0 of participant_i,
         // \sum_{i=0}^{n-1} s_i_0 = private_key
-        let s_i = &old_keyshare.s_i.unwrap();
         let rank_list = &old_keyshare.rank_list;
-        let x_i_list = &old_keyshare.x_i_list.unwrap();
+        // in range: party_id < n == x_i_list.len(), checked above
         let x_i = &x_i_list[my_party_id as usize];
 
         let party_ids_with_keyshares = (0..n as u8)
@@ -533,8 +650,8 @@ mod tests {
             ProjectivePoint::GENERATOR * Scalar::ONE,
             [0u8; 32],
             Some(Scalar::ONE),
-            Some(vec![NonZeroScalar::new(Scalar::ONE).unwrap()]),
-            vec![0, 1],
+            Some(x_i_list(4)),
+            vec![1, 2],
             0,
         );
 
@@ -560,5 +677,146 @@ mod tests {
             share.lost_keyshare_party_ids,
             share2.lost_keyshare_party_ids
         );
+    }
+
+    fn x_i_list(n: u64) -> Vec<NonZeroScalar> {
+        (1..=n)
+            .map(|i| NonZeroScalar::new(Scalar::from(i)).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn refresh_ser_de_lost_share() {
+        let share = KeyshareForRefresh::from_lost_keyshare(
+            vec![0, 0, 0],
+            2,
+            ProjectivePoint::GENERATOR,
+            vec![1],
+            1,
+        );
+
+        let share2 =
+            KeyshareForRefresh::from_bytes(&share.to_bytes()).unwrap();
+
+        assert_eq!(share2.party_id, 1);
+        assert!(share2.s_i.is_none());
+        assert!(share2.x_i_list.is_none());
+        assert_eq!(share2.lost_keyshare_party_ids, vec![1]);
+    }
+
+    #[test]
+    fn from_bytes_rejects_malformed() {
+        let rank_list = vec![0u8, 0, 0];
+        let pk = ProjectivePoint::GENERATOR;
+        let x_i = x_i_list(3);
+
+        let mk = |t: u8,
+                  s_i: Option<Scalar>,
+                  x: Option<Vec<NonZeroScalar>>,
+                  lost: Vec<u8>,
+                  id: u8| {
+            KeyshareForRefresh::new(
+                rank_list.clone(),
+                t,
+                pk,
+                [7; 32],
+                s_i,
+                x,
+                lost,
+                id,
+            )
+        };
+
+        let valid = mk(2, Some(Scalar::ONE), Some(x_i.clone()), vec![], 0);
+        assert!(valid.validate().is_ok());
+        let bytes = valid.to_bytes();
+        assert!(KeyshareForRefresh::from_bytes(&bytes).is_some());
+
+        // offset of the s_i presence flag:
+        // party_id, len, ranks, threshold, public key, chain code
+        let flag = 1 + 1 + rank_list.len() + 1 + 33 + 32;
+
+        // non-canonical s_i must fail, not decode as a lost share
+        let mut b = bytes.clone();
+        b[flag + 1..flag + 33].fill(0xff);
+        assert!(KeyshareForRefresh::from_bytes(&b).is_none());
+
+        // unknown flag value
+        let mut b = bytes.clone();
+        b[flag] = 2;
+        assert!(KeyshareForRefresh::from_bytes(&b).is_none());
+
+        // trailing byte
+        let mut b = bytes.clone();
+        b.push(0);
+        assert!(KeyshareForRefresh::from_bytes(&b).is_none());
+
+        // truncated input
+        for len in 0..bytes.len() {
+            assert!(KeyshareForRefresh::from_bytes(&bytes[..len]).is_none());
+        }
+
+        // inconsistent fields: encodable, but rejected on decode
+        let reject = |ks: KeyshareForRefresh| {
+            assert!(ks.validate().is_err());
+            assert!(KeyshareForRefresh::from_bytes(&ks.to_bytes()).is_none());
+        };
+
+        let one = Some(Scalar::ONE);
+        // party_id >= n
+        reject(mk(2, one, Some(x_i.clone()), vec![], 3));
+        // threshold > n
+        reject(mk(4, one, Some(x_i.clone()), vec![], 0));
+        // threshold < 2
+        reject(mk(1, one, Some(x_i.clone()), vec![], 0));
+        // x_i_list.len() != n
+        reject(mk(2, one, Some(x_i[..2].to_vec()), vec![], 0));
+        // duplicate x_i
+        reject(mk(2, one, Some(vec![x_i[0]; 3]), vec![], 0));
+        // lost id out of range
+        reject(mk(2, one, Some(x_i.clone()), vec![3], 0));
+        // duplicate lost id
+        reject(mk(2, None, None, vec![1, 1], 1));
+        // too many lost shares to recover
+        reject(mk(2, None, None, vec![0, 1], 1));
+        // holds s_i but listed as lost
+        reject(mk(2, one, Some(x_i.clone()), vec![0], 0));
+        // no s_i and not listed as lost
+        reject(mk(2, None, None, vec![], 0));
+        // s_i without x_i_list
+        reject(mk(2, one, None, vec![], 0));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn run_rejects_inconsistent_share() {
+        let coord = SimpleMessageRelay::new();
+        let mut parties = JoinSet::new();
+
+        // every party holds an inconsistent share: no s_i, not listed as lost
+        let shares = (0..3u8)
+            .map(|id| {
+                KeyshareForRefresh::new(
+                    vec![0, 0, 0],
+                    2,
+                    ProjectivePoint::GENERATOR,
+                    [0; 32],
+                    None,
+                    None,
+                    vec![],
+                    id,
+                )
+            })
+            .collect();
+
+        for (setup, seed, share) in setup_key_refresh(2, 3, None, shares) {
+            parties.spawn(run(setup, seed, coord.connect(), share));
+        }
+
+        while let Some(fini) = parties.join_next().await {
+            assert!(matches!(
+                fini.unwrap(),
+                Err(KeygenError::InvalidKeyRefresh)
+            ));
+        }
     }
 }
