@@ -383,6 +383,14 @@ Applications integrating this library MUST:
 
 The library does not enforce timeouts or relay access control. These are the responsibility of the integrating application and of the relay implementation.
 
+### Key Export Authorization
+
+`export_keyshare` encrypts a party's secret share to a receiver's public key. Once the receiver has threshold-many shares, it learns the full private key.
+
+The library does not decide who may receive an export. Before exporting, each party MUST verify that the receiver key belongs to an authorized recipient and that the export was approved by the policy that governs the key.
+
+Export messages are encrypted but not signed. The receiver verifies every share against the public shares stored in its own key share and fails the export with `KeyExportError::InvalidMessage` if any share does not match, has an out-of-range or repeated party id, or cannot be decrypted. Anyone who can publish to the relay can submit a message to an export slot, so such a failure is not proof that a particular party misbehaved.
+
 ### Vulnerability Reporting
 If you discover a vulnerability, please follow the instructions in [SECURITY](SECURITY.md).
 
