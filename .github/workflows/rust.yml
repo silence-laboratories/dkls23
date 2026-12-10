@@ -25,7 +25,7 @@ permissions:
 jobs:
   lints:
     name: Lints
-    runs-on: github-builder
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
@@ -48,7 +48,7 @@ jobs:
 
   build-and-test:
     name: Rust tests
-    runs-on: github-builder
+    runs-on: ubuntu-latest
     needs: lints
     steps:
       - name: Checkout sources
@@ -62,12 +62,17 @@ jobs:
 
   get_benchmark:
     name: Run Benchmarks
-    runs-on: github-builder
+    runs-on: ubuntu-latest
     needs: build-and-test
     steps:
       - uses: actions/checkout@v4
       - name: Install stable toolchain
         uses: dtolnay/rust-toolchain@1.85
+      # The benchmark run below needs nightly (`cargo +nightly`). The
+      # github-builder runner image had nightly preinstalled; GitHub-hosted
+      # images do not, so install it explicitly.
+      - name: Install nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
       - name: Run benchmark
         run: cd crates/dkls-metrics/benches && cargo +nightly bench -- --output-format bencher > /tmp/output.txt
       - name: Create benchmarks
@@ -87,7 +92,7 @@ jobs:
 
   make_the_html_page:
     name: Create HTML page
-    runs-on: github-builder
+    runs-on: ubuntu-latest
     needs: get_benchmark
     # The page is regenerated from benchmark data committed on `main`; only
     # deploy it from `push` events to avoid stale PR commits ending up on the page.
