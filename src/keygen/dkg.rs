@@ -44,6 +44,8 @@ use crate::{
     setup::{KeygenSetupMessage, ProtocolParticipant, ABORT_MESSAGE_TAG},
 };
 
+use zeroize::{Zeroize, Zeroizing};
+
 #[cfg(feature = "multi-thread")]
 use tokio::task::block_in_place;
 
@@ -90,6 +92,13 @@ pub(crate) struct KeyRefreshData {
 
     /// Root chain code for key derivation
     pub(crate) root_chain_code: [u8; 32],
+}
+
+impl Drop for KeyRefreshData {
+    fn drop(&mut self) {
+        // the only secret field
+        self.s_i_0.zeroize();
+    }
 }
 
 /// Executes the Distributed Key Generation protocol
@@ -253,7 +262,7 @@ where
         &r_i,
     );
 
-    let mut d_i_list = vec![Scalar::ZERO; N];
+    let mut d_i_list = Zeroizing::new(vec![Scalar::ZERO; N]);
     d_i_list[my_party_id as usize] =
         block_in_place(|| polynomial.derivative_at(my_rank as usize, &x_i));
 
@@ -510,9 +519,9 @@ where
                 };
 
                 let x_i = &x_i_list[receiver_id as usize];
-                let d_i = block_in_place(|| {
+                let d_i = Zeroizing::new(block_in_place(|| {
                     polynomial.derivative_at(rank as usize, x_i)
-                });
+                }));
 
                 msg3.d_i = encode_scalar(&d_i);
                 msg3.chain_code_sid = chain_code_sid;
@@ -528,6 +537,10 @@ where
             },
         )
         .await?;
+
+    // Polynomial does not implement Zeroize; wipe at least the constant
+    // term, which is s_i_0 during key refresh.
+    polynomial.reset_contant();
 
     let mut chain_code_sids =
         Pairs::new_with_item(my_party_id, chain_code_sid);
@@ -631,7 +644,9 @@ where
         return Err(KeygenError::FailedFelmanVerify);
     }
 
-    for (big_f_i_vec, f_i_val) in big_f_i_vecs.into_iter().zip(&d_i_list) {
+    for (big_f_i_vec, f_i_val) in
+        big_f_i_vecs.into_iter().zip(d_i_list.iter())
+    {
         let coeffs = block_in_place(|| {
             big_f_i_vec.derivative_coeffs(my_rank as usize)
         });
@@ -646,8 +661,8 @@ where
         }
     }
 
-    let s_i: Scalar = d_i_list.iter().sum();
-    let big_s_i = ProjectivePoint::GENERATOR * s_i;
+    let s_i = Zeroizing::new(d_i_list.iter().sum::<Scalar>());
+    let big_s_i = ProjectivePoint::GENERATOR * *s_i;
 
     // Use the root_chain_code in the final dlog proof
     // so that all parties are sure they generated the same root_chain_code

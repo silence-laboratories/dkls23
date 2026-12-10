@@ -45,6 +45,8 @@ use crate::{
     Seed,
 };
 
+use zeroize::Zeroizing;
+
 #[cfg(feature = "multi-thread")]
 use tokio::task::block_in_place;
 
@@ -276,45 +278,51 @@ where
     // only for old parties
     // calculate additive share s_i_0 of participant_i,
     // \sum_{i=0}^{n-1} s_i_0 = private_key
-    let s_i_0 = setup
-        .old_keyshare()
-        .map(|keyshare| {
-            let my_old_party_id = keyshare.party_id as usize;
+    let s_i_0 = Zeroizing::new(
+        setup
+            .old_keyshare()
+            .map(|keyshare| {
+                let my_old_party_id = keyshare.party_id as usize;
 
-            let s_i = keyshare.s_i();
-            let old_rank_list = keyshare.rank_list();
-            let old_x_i_list = keyshare.x_i_list();
-            let x_i = old_x_i_list[my_old_party_id];
+                let s_i = Zeroizing::new(keyshare.s_i());
+                let old_rank_list = keyshare.rank_list();
+                let old_x_i_list = keyshare.x_i_list();
+                let x_i = old_x_i_list[my_old_party_id];
 
-            assert!(
-                setup.old_party_indices().len()
-                    >= keyshare.threshold as usize
-            );
+                assert!(
+                    setup.old_party_indices().len()
+                        >= keyshare.threshold as usize
+                );
 
-            let old_party_id_list = old_party_ids.remove_ids();
+                let old_party_id_list = old_party_ids.remove_ids();
 
-            let all_ranks_zero = old_rank_list.iter().all(|&r| r == 0);
+                let all_ranks_zero = old_rank_list.iter().all(|&r| r == 0);
 
-            let lambda = if all_ranks_zero {
-                get_lagrange_coeff(&x_i, &old_x_i_list, &old_party_id_list)
-            } else {
-                get_birkhoff_coefficients(
-                    &old_rank_list,
-                    &old_x_i_list,
-                    &old_party_id_list,
-                )
-                .get(&my_old_party_id)
-                .copied()
-                .unwrap_or_default()
-            };
+                let lambda = if all_ranks_zero {
+                    get_lagrange_coeff(
+                        &x_i,
+                        &old_x_i_list,
+                        &old_party_id_list,
+                    )
+                } else {
+                    get_birkhoff_coefficients(
+                        &old_rank_list,
+                        &old_x_i_list,
+                        &old_party_id_list,
+                    )
+                    .get(&my_old_party_id)
+                    .copied()
+                    .unwrap_or_default()
+                };
 
-            lambda * s_i
-        })
-        .unwrap_or_default();
+                lambda * *s_i
+            })
+            .unwrap_or_default(),
+    );
 
     // only for old parties
     let mut polynomial = Polynomial::random(&mut rng, NEW_T - 1);
-    polynomial.set_constant(s_i_0);
+    polynomial.set_constant(*s_i_0);
 
     let big_p_i_poly = polynomial.commit();
     let r1_i = rng.gen();
@@ -349,7 +357,8 @@ where
         .into();
 
     // Old party_i sends p2p commit values to new parties
-    let mut p_i_list: Pairs<Scalar, u8> = Pairs::new();
+    let mut p_i_list: Zeroizing<Pairs<Scalar, u8>> =
+        Zeroizing::new(Pairs::new());
     if my_party_is_old && my_party_is_new {
         let my_old_party_id = my_old_party_id.unwrap();
         let my_new_party_id = my_new_party_id.unwrap();
@@ -363,7 +372,8 @@ where
 
     // blind commitment2 values for receiver_ids
     let mut r2_j_list: Pairs<[u8; 32], u8> = Pairs::new();
-    let mut p_i_j_list: Pairs<Scalar, u8> = Pairs::new();
+    let mut p_i_j_list: Zeroizing<Pairs<Scalar, u8>> =
+        Zeroizing::new(Pairs::new());
     if my_party_is_old {
         for &receiver_index in setup.new_party_indices() {
             if receiver_index == my_party_index {
@@ -413,6 +423,10 @@ where
                 .map_err(|_| KeygenError::SendMessage)?;
         }
     }
+
+    // Polynomial does not implement Zeroize; wipe at least the constant
+    // term, which is this party's additive share s_i_0.
+    polynomial.reset_contant();
 
     // new_party collects all old_t commitments2 from old parties
     let mut commitment2_list: Pairs<[u8; 32], u8> = Pairs::new();
@@ -627,7 +641,7 @@ where
     }
 
     let big_p_j_poly_list = big_p_j_poly_list_sorted_by_old_id.remove_ids();
-    let p_i_list = p_i_list.remove_ids();
+    let p_i_list = Zeroizing::new(p_i_list.remove_ids());
     for v in &big_p_j_poly_list {
         big_p_poly.add_mut(v); // big_f_vec += v;
     }
@@ -640,7 +654,7 @@ where
     let my_rank = setup.new_participant_rank(my_party_id);
 
     // check that P_j(x_i) = p_j_i * G
-    for (big_p_j, p_j_i) in big_p_j_poly_list.iter().zip(&p_i_list) {
+    for (big_p_j, p_j_i) in big_p_j_poly_list.iter().zip(p_i_list.iter()) {
         let coeffs =
             block_in_place(|| big_p_j.derivative_coeffs(my_rank as usize));
         let valid = feldman_verify(
@@ -654,10 +668,10 @@ where
         }
     }
 
-    let p_i = p_i_list.iter().sum();
+    let p_i = Zeroizing::new(p_i_list.iter().sum::<Scalar>());
 
     // check if p_i is correct, P(x_i) = p_i * G
-    let big_p_i = ProjectivePoint::GENERATOR * p_i;
+    let big_p_i = ProjectivePoint::GENERATOR * *p_i;
     let x_i = new_x_i_list[my_party_id as usize];
     let coeff_multipliers =
         polynomial_coeff_multipliers(&x_i, my_rank as usize, NEW_T);

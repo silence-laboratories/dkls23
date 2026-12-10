@@ -10,7 +10,7 @@ use k256::{
     NonZeroScalar, ProjectivePoint, Scalar,
 };
 
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use sl_mpc_mate::coord::*;
 
@@ -46,7 +46,7 @@ impl<'a> Reader<'a> {
 }
 
 /// Keyshare for refresh of a party.
-#[derive(Clone, Zeroize)]
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct KeyshareForRefresh {
     /// Rank of each party
     pub rank_list: Vec<u8>,
@@ -392,7 +392,7 @@ where
     let my_party_id = old_keyshare.party_id;
     let n = setup.total_participants();
 
-    let mut s_i_0 = Scalar::ZERO;
+    let mut s_i_0 = Zeroizing::new(Scalar::ZERO);
     if let (Some(s_i), Some(x_i_list)) =
         (&old_keyshare.s_i, &old_keyshare.x_i_list)
     {
@@ -423,12 +423,12 @@ where
             .unwrap_or(Scalar::ZERO)
         };
 
-        s_i_0 = lambda * s_i;
+        *s_i_0 = lambda * s_i;
     }
 
     let key_refresh_data = KeyRefreshData {
-        s_i_0,
-        lost_keyshare_party_ids: old_keyshare.lost_keyshare_party_ids,
+        s_i_0: *s_i_0,
+        lost_keyshare_party_ids: old_keyshare.lost_keyshare_party_ids.clone(),
         expected_public_key: old_keyshare.public_key,
         root_chain_code: old_keyshare.root_chain_code,
     };
@@ -643,6 +643,14 @@ mod tests {
     }
 
     #[test]
+    fn secret_types_zeroize_on_drop() {
+        fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+
+        assert_zeroize_on_drop::<Keyshare>();
+        assert_zeroize_on_drop::<KeyshareForRefresh>();
+    }
+
+    #[test]
     fn refresh_ser_de() {
         let share = KeyshareForRefresh::new(
             vec![0, 0, 0, 0],
@@ -664,8 +672,8 @@ mod tests {
         assert_eq!(share.root_chain_code, share2.root_chain_code);
         assert_eq!(share.s_i, share2.s_i);
         assert_eq!(share.x_i_list.is_some(), share2.x_i_list.is_some());
-        let x_i_list = share.x_i_list.unwrap();
-        let x_i_list2 = share2.x_i_list.unwrap();
+        let x_i_list = share.x_i_list.as_ref().unwrap();
+        let x_i_list2 = share2.x_i_list.as_ref().unwrap();
 
         assert_eq!(x_i_list.len(), x_i_list2.len());
 

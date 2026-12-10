@@ -391,6 +391,40 @@ The library does not decide who may receive an export. Before exporting, each pa
 
 Export messages are encrypted but not signed. The receiver verifies every share against the public shares stored in its own key share and fails the export with `KeyExportError::InvalidMessage` if any share does not match, has an out-of-range or repeated party id, or cannot be decrypted. Anyone who can publish to the relay can submit a message to an export slot, so such a failure is not proof that a particular party misbehaved.
 
+### Memory Hygiene
+
+The library wipes the following secret material when it is no longer needed:
+
+- `Keyshare` and `KeyshareForRefresh` (zeroized on drop).
+- Partial signatures produced during signing.
+- Received encrypted protocol messages, after decryption.
+- X25519 secret keys and the derived message encryption keys.
+- Intermediate secret values of key generation, key refresh, quorum change and signing: secret shares and additive shares, nonce shares, MtA inputs and outputs, and the pre-signature components before encoding.
+- The secret shares collected by `receive_keyshares`.
+
+The following secret material is **not** wiped and may remain in freed memory after a protocol execution:
+
+- The caller-provided `Seed` and the RNG state derived from it, from which all secrets of that execution can be regenerated.
+- The non-constant coefficients of the secret polynomial in key generation, key refresh and quorum change. The polynomial type does not support zeroization; only its constant term is wiped.
+- `PreSign` values. `PreSign` implements `Zeroize`, but is `Copy` and is not wiped automatically on drop.
+- The private key returned by `receive_keyshares`, which belongs to the caller.
+
+Even where the library wipes a value, Rust does not guarantee that no other copies exist on the stack, in registers or in reallocated buffers. Zeroization limits the time secret material stays in memory; it does not make it inaccessible.
+
+#### Threat Model
+
+Protection against an attacker who can read the memory of the process (core dumps, swap, hibernation files, memory disclosure bugs, debuggers) is outside the security goals of this library. Such an attacker can read the `Keyshare` itself, which stays in memory for as long as the application uses it. Wiping short-lived intermediate values reduces how long secret material stays in memory, but does not remove this exposure.
+
+#### Application-Level Requirements
+
+Applications that handle key shares SHOULD:
+
+- Disable core dumps for processes that hold key shares (e.g. `RLIMIT_CORE = 0`, `prctl(PR_SET_DUMPABLE, 0)` on Linux).
+- Use encrypted swap or no swap, or lock the relevant memory with `mlock`.
+- Run protocol executions in a dedicated, isolated process with no untrusted code.
+- Wrap seeds, exported private keys and serialized key material in `zeroize::Zeroizing` and wipe them after use.
+- Use an HSM or a trusted execution environment where the deployment requires protection against memory disclosure.
+
 ### Vulnerability Reporting
 If you discover a vulnerability, please follow the instructions in [SECURITY](SECURITY.md).
 

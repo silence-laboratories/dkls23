@@ -223,8 +223,11 @@ where
             rank_list[share.party_id as usize] as usize,
         ),
     );
-    let mut s_i_list =
-        Pairs::new_with_item(share.party_id as usize, share.s_i());
+    // All shares together reveal the private key: wipe them on return.
+    let mut s_i_list = Zeroizing::new(Pairs::new_with_item(
+        share.party_id as usize,
+        share.s_i(),
+    ));
 
     let mut round = Round::new(
         setup.total_participants() - 1,
@@ -249,6 +252,7 @@ where
         let (s_i, party_id) =
             decrypt_share(msg, setup.receiver_private_key())
                 .ok_or(KeyExportError::InvalidMessage)?;
+        let s_i = Zeroizing::new(s_i);
 
         // Export messages are not signed. Bind the claimed party id and
         // share to the receiver's own key share instead:
@@ -257,7 +261,7 @@ where
         if party_id >= share.total_parties
             || party_id == share.party_id
             || s_i_list.iter().any(|&(id, _)| id == party_id as usize)
-            || ProjectivePoint::GENERATOR * s_i != share.big_s(party_id)
+            || ProjectivePoint::GENERATOR * *s_i != share.big_s(party_id)
         {
             return Err(KeyExportError::InvalidMessage);
         }
@@ -269,11 +273,12 @@ where
             .get(party_id as usize)
             .ok_or(KeyExportError::InvalidMessage)?;
         x_i_list_2.push(party_id as usize, (*x_j, *rank_j as usize));
-        s_i_list.push(party_id as usize, s_i);
+        s_i_list.push(party_id as usize, *s_i);
     }
 
+    let s_i_values = Zeroizing::new(s_i_list.remove_ids());
     let private_key =
-        combine_shares(&x_i_list_2.remove_ids(), &s_i_list.remove_ids(), &pk)
+        combine_shares(&x_i_list_2.remove_ids(), &s_i_values, &pk)
             .ok_or(KeyExportError::PublicKeyMismatch)?;
 
     Ok(private_key)

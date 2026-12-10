@@ -102,11 +102,11 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
         .derive_with_offset(setup.chain_path())
         .map_err(|_| SignError::FailedCheck("invalid derivation path"))?;
 
-    let phi_i: Scalar = Scalar::generate_biased(&mut rng);
-    let r_i: Scalar = Scalar::generate_biased(&mut rng);
+    let phi_i = Zeroizing::new(Scalar::generate_biased(&mut rng));
+    let r_i = Zeroizing::new(Scalar::generate_biased(&mut rng));
     let blind_factor: [u8; 32] = rng.gen();
 
-    let big_r_i = ProjectivePoint::GENERATOR * r_i;
+    let big_r_i = ProjectivePoint::GENERATOR * *r_i;
 
     // TODO: Replace with SmallVec 2?
     let mut commitments =
@@ -253,8 +253,11 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
 
     relay.flush().await?;
 
-    let zeta_i =
-        get_zeta_i(setup.keyshare(), &party_idx_to_id_map, &digest_i);
+    let zeta_i = Zeroizing::new(get_zeta_i(
+        setup.keyshare(),
+        &party_idx_to_id_map,
+        &digest_i,
+    ));
 
     let coeff = if setup.keyshare().zero_ranks() {
         get_lagrange_coeff(setup.keyshare(), &party_idx_to_id_map)
@@ -272,10 +275,16 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
         .unwrap(); // threshold > 0 so it has an invert
     let additive_offset = additive_offset * threshold_inv;
 
-    let sk_i = coeff * setup.keyshare().s_i() + additive_offset + zeta_i;
-    let pk_i = ProjectivePoint::GENERATOR * sk_i;
+    let sk_i = Zeroizing::new(
+        coeff * setup.keyshare().s_i() + additive_offset + *zeta_i,
+    );
+    let pk_i = ProjectivePoint::GENERATOR * *sk_i;
 
-    let mut sender_additive_shares = vec![];
+    // RVOLE sender inputs
+    let mta_inputs = Zeroizing::new([*r_i, *sk_i]);
+
+    let mut sender_additive_shares: Zeroizing<Vec<[Scalar; 2]>> =
+        Zeroizing::new(vec![]);
     let mut processed_rvole_sids = Vec::new();
 
     let mut round =
@@ -327,7 +336,7 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
         let [c_u, c_v] = RVOLESender::process(
             &sid,
             seed_ot_results,
-            &[r_i, sk_i],
+            &mta_inputs,
             &msg2.mta_msg1,
             &mut msg3.mta_msg2,
             &mut rng,
@@ -338,7 +347,7 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
         let gamma_v = ProjectivePoint::GENERATOR * c_v;
         let (_mta_receiver, chi_i_j) = mta_receivers.find_pair(party_idx);
 
-        let psi = phi_i - chi_i_j;
+        let psi = *phi_i - chi_i_j;
 
         msg3.final_session_id = final_session_id;
         msg3.digest_i = digest_i;
@@ -365,7 +374,8 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
     let mut sum_pk_j = ProjectivePoint::IDENTITY;
     let mut sum_psi_j_i = Scalar::ZERO;
 
-    let mut receiver_additive_shares = vec![];
+    let mut receiver_additive_shares: Zeroizing<Vec<[Scalar; 2]>> =
+        Zeroizing::new(vec![]);
 
     let mut round =
         Round::new(setup.total_participants() - 1, DSG_MSG_R3, relay);
@@ -454,21 +464,21 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
         return Err(SignError::FailedCheck("Consistency check 3 failed"));
     }
 
-    let mut sum_v = Scalar::ZERO;
-    let mut sum_u = Scalar::ZERO;
+    let mut sum_v = Zeroizing::new(Scalar::ZERO);
+    let mut sum_u = Zeroizing::new(Scalar::ZERO);
 
     for i in 0..setup.total_participants() - 1 {
         let sender_shares = &sender_additive_shares[i];
         let receiver_shares = &receiver_additive_shares[i];
-        sum_u += sender_shares[0] + receiver_shares[0];
-        sum_v += sender_shares[1] + receiver_shares[1];
+        *sum_u += sender_shares[0] + receiver_shares[0];
+        *sum_v += sender_shares[1] + receiver_shares[1];
     }
 
     let r_point = big_r.to_affine();
     let r_x = <Scalar as Reduce<U256>>::reduce_bytes(&r_point.x());
-    let phi_plus_sum_psi = phi_i + sum_psi_j_i;
-    let s_0 = r_x * (sk_i * phi_plus_sum_psi + sum_v);
-    let s_1 = r_i * phi_plus_sum_psi + sum_u;
+    let phi_plus_sum_psi = Zeroizing::new(*phi_i + sum_psi_j_i);
+    let s_0 = Zeroizing::new(r_x * (*sk_i * *phi_plus_sum_psi + *sum_v));
+    let s_1 = Zeroizing::new(*r_i * *phi_plus_sum_psi + *sum_u);
 
     let pre_sign_result = PreSign {
         final_session_id,
