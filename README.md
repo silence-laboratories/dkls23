@@ -365,6 +365,24 @@ If private key compromise cannot be ruled out, Key Refresh alone is insufficient
 
 The integrating application is responsible for enforcing these security requirements. The library does not manage application-wide session cancellation, persistent party bans, or party reinstatement.
 
+### Message Delivery, Timeouts and Relay Requirements
+
+Protocol messages are addressed by a message ID derived from the instance ID, the sender's and receiver's verifying keys, and the message tag. These values are not secret, so any party that can publish to the relay can compute the ID of any message in a session.
+
+If a message with a valid ID but invalid content (wrong size, invalid signature or failed decryption) reaches a party before the genuine one, the library discards it and keeps waiting for that ID. It does not ask the relay for the ID again. The protocol functions have no local deadline.
+
+**A relay that keeps only the first message published under an ID (as the bundled relays do) never delivers the genuine message in this case, and the session waits until the relay or the caller gives up.**
+
+With real message signing keys this affects liveness only: a forged message is rejected by signature or authenticated-encryption checks and is never used in the computation. With the unauthenticated `NoSigningKey` / `NoVerifyingKey` setup types, broadcast messages are not authenticated, and a forged message of the correct size is accepted as genuine. These types MUST NOT be used in production.
+
+Applications integrating this library MUST:
+
+- **Bound every protocol execution with a timeout**, for example `tokio::time::timeout(duration, keygen::run(setup, seed, relay))`. The message TTL in the setup limits how long the relay keeps a message, not how long a party waits for it.
+- **Treat a timeout as a failed execution.** Dropping the protocol future is safe. A retry MUST use a fresh seed and, for signing, a fresh pre-signature (see the sections above).
+- **Restrict who can publish to the relay**, by authenticating connections or by verifying the sender of each message before storing it, so that only session participants can publish under the session's message IDs.
+
+The library does not enforce timeouts or relay access control. These are the responsibility of the integrating application and of the relay implementation.
+
 ### Vulnerability Reporting
 If you discover a vulnerability, please follow the instructions in [SECURITY](SECURITY.md).
 
