@@ -268,6 +268,11 @@ where
         )
         .await?;
 
+    validate_old_party_ids(
+        &old_party_ids,
+        setup.old_keyshare().map(|k| k.total_parties),
+    )?;
+
     // only for old parties
     // calculate additive share s_i_0 of participant_i,
     // \sum_{i=0}^{n-1} s_i_0 = private_key
@@ -892,6 +897,29 @@ where
         .await?;
 
     Ok(Some(new_keyshare))
+}
+
+/// Validates the old party ids announced in `QC_MSG_R0`.
+///
+/// The ids are chosen by the senders and are later used as indices into
+/// the lists of the old key share, so they must be unique and in range.
+/// The range is checked only by parties that hold an old key share,
+/// because only they know the old number of parties.
+fn validate_old_party_ids(
+    old_party_ids: &Pairs<u8, usize>,
+    old_total_parties: Option<u8>,
+) -> Result<(), KeygenError> {
+    if !old_party_ids.no_dups() {
+        return Err(KeygenError::InvalidMessage);
+    }
+
+    if let Some(total_parties) = old_total_parties {
+        if !old_party_ids.iter().all(|&(_, id)| id < total_parties) {
+            return Err(KeygenError::InvalidMessage);
+        }
+    }
+
+    Ok(())
 }
 
 /// Computes the hash commitment for the first round of the protocol.
