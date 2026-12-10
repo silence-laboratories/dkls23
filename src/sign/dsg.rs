@@ -95,6 +95,13 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
     let my_party_id = setup.keyshare().party_id;
     let my_party_idx = setup.participant_index();
 
+    // Derive before any message is sent, so an invalid path (e.g. a
+    // hardened index) fails locally instead of panicking mid-protocol.
+    let (additive_offset, derived_public_key) = setup
+        .keyshare()
+        .derive_with_offset(setup.chain_path())
+        .map_err(|_| SignError::FailedCheck("invalid derivation path"))?;
+
     let phi_i: Scalar = Scalar::generate_biased(&mut rng);
     let r_i: Scalar = Scalar::generate_biased(&mut rng);
     let blind_factor: [u8; 32] = rng.gen();
@@ -260,10 +267,6 @@ async fn pre_signature_inner<R: Relay, S: PreSignSetupMessage>(
             .expect("betta_i not found") // FIXME
     };
 
-    let (additive_offset, derived_public_key) = setup
-        .keyshare()
-        .derive_with_offset(setup.chain_path())
-        .unwrap(); // FIXME: report error
     let threshold_inv = Scalar::from(setup.total_participants() as u32)
         .invert()
         .unwrap(); // threshold > 0 so it has an invert
@@ -883,8 +886,14 @@ async fn run_final<R: Relay, S: ProtocolParticipant>(
     msg_hash: [u8; 32],
     pre_signature_result: &PreSign,
 ) -> Result<(Signature, RecoveryId), SignError> {
-    let public_key = decode_point(&pre_signature_result.public_key).unwrap();
-    let r = decode_point(&pre_signature_result.r).unwrap();
+    if !pre_signature_result.is_valid() {
+        return Err(SignError::InvalidPreSign);
+    }
+
+    let public_key = decode_point(&pre_signature_result.public_key)
+        .ok_or(SignError::InvalidPreSign)?;
+    let r = decode_point(&pre_signature_result.r)
+        .ok_or(SignError::InvalidPreSign)?;
 
     let partial_signature =
         create_partial_signature(pre_signature_result, msg_hash)?;
@@ -1401,6 +1410,66 @@ mod tests {
             }
 
             let _fini = fini.unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn presign_bytes_roundtrip() {
+        let shares = gen_keyshares(2, 2, None).await;
+
+        let coord = SimpleMessageRelay::new();
+        let mut parties = JoinSet::new();
+        for (setup, seed) in setup_dsg(None, &shares, "m") {
+            parties.spawn(pre_signature(setup, seed, coord.connect()));
+        }
+
+        while let Some(fini) = parties.join_next().await {
+            let pre = fini.unwrap().unwrap();
+            let decoded = PreSign::from_bytes(pre.as_bytes()).unwrap();
+            assert_eq!(decoded.as_bytes(), pre.as_bytes());
+        }
+    }
+
+    #[test]
+    fn presign_from_bytes_rejects_malformed() {
+        assert!(PreSign::from_bytes(&[0u8; PreSign::SIZE]).is_none());
+        assert!(PreSign::from_bytes(&[0u8; PreSign::SIZE - 1]).is_none());
+        assert!(PreSign::from_bytes(&[0u8; PreSign::SIZE + 1]).is_none());
+        assert!(PreSign::from_bytes(&[0xffu8; PreSign::SIZE]).is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn finish_rejects_zeroed_presign() {
+        let pre_signs = (0..2u8)
+            .map(|party_id| PreSign {
+                party_id,
+                ..bytemuck::Zeroable::zeroed()
+            })
+            .collect();
+
+        let coord = SimpleMessageRelay::new();
+        let mut parties = JoinSet::new();
+        for setup in setup_finish_sign(pre_signs) {
+            parties.spawn(finish(setup, coord.connect()));
+        }
+
+        while let Some(fini) = parties.join_next().await {
+            assert!(matches!(fini.unwrap(), Err(SignError::InvalidPreSign)));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hardened_chain_path_is_an_error() {
+        let shares = gen_keyshares(2, 2, None).await;
+
+        let coord = SimpleMessageRelay::new();
+        let mut parties = JoinSet::new();
+        for (setup, seed) in setup_dsg(None, &shares, "m/0'") {
+            parties.spawn(run(setup, seed, coord.connect()));
+        }
+
+        while let Some(fini) = parties.join_next().await {
+            assert!(matches!(fini.unwrap(), Err(SignError::FailedCheck(_))));
         }
     }
 }
