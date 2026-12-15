@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1788273289294,
+  "lastUpdate": 1797325808170,
   "repoUrl": "https://github.com/silence-laboratories/dkls23",
   "entries": {
     "Rust Benchmark": [
@@ -4445,6 +4445,102 @@ window.BENCHMARK_DATA = {
             "name": "dsg-27x15",
             "value": 176460770,
             "range": "± 57746698",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "rhonstin@gmail.com",
+            "name": "Bohdan Kikot",
+            "username": "Rhonstin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8890b506999e8cba1aed1e9ea9294ec7de9dec39",
+          "message": "Merge pull request #32 from silence-laboratories/ci/github-hosted-runners\n\nci: run lint, test, benchmark and Pages jobs on GitHub-hosted runners",
+          "timestamp": "2026-12-15T10:48:08+02:00",
+          "tree_id": "daf45025b573f26301451f331d1f505dd667c0ac",
+          "url": "https://github.com/silence-laboratories/dkls23/commit/8890b506999e8cba1aed1e9ea9294ec7de9dec39"
+        },
+        "date": 1797325803167,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "dkg-2x2",
+            "value": 129640663,
+            "range": "± 349002",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-2x2",
+            "value": 9941252,
+            "range": "± 240308",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-3x2",
+            "value": 258095604,
+            "range": "± 1886196",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-3x2",
+            "value": 9934432,
+            "range": "± 34432",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-5x3",
+            "value": 516532633,
+            "range": "± 2540412",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-5x3",
+            "value": 19553709,
+            "range": "± 58301",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-15x9",
+            "value": 1837601312,
+            "range": "± 10544126",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-15x9",
+            "value": 77345667,
+            "range": "± 238021",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-20x11",
+            "value": 2502378872,
+            "range": "± 10678520",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-20x11",
+            "value": 96536596,
+            "range": "± 256560",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-27x15",
+            "value": 3458168288,
+            "range": "± 15837142",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-27x15",
+            "value": 134949582,
+            "range": "± 542984",
             "unit": "ns/iter"
           }
         ]
