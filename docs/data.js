@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797401574460,
+  "lastUpdate": 1797401886357,
   "repoUrl": "https://github.com/silence-laboratories/dkls23",
   "entries": {
     "Rust Benchmark": [
@@ -4637,6 +4637,102 @@ window.BENCHMARK_DATA = {
             "name": "dsg-27x15",
             "value": 96052520,
             "range": "± 2129110",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "khomenko.vlad7@gmail.com",
+            "name": "Vladyslav Khomenko",
+            "username": "eclipse7"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ce4572539eca68b658cba82015af79fac4a0bd97",
+          "message": "Merge pull request #31 from silence-laboratories/fix/quorum-change-confirmation-round\n\nfix: add confirmation round and transcript binding to quorum change",
+          "timestamp": "2026-12-16T07:55:56+02:00",
+          "tree_id": "db7996dfbdb6fd9bb62eb35a7cc6a20d33dbfd88",
+          "url": "https://github.com/silence-laboratories/dkls23/commit/ce4572539eca68b658cba82015af79fac4a0bd97"
+        },
+        "date": 1797401881782,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "dkg-2x2",
+            "value": 129292440,
+            "range": "± 773884",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-2x2",
+            "value": 9892655,
+            "range": "± 37500",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-3x2",
+            "value": 258684086,
+            "range": "± 959573",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-3x2",
+            "value": 9887434,
+            "range": "± 38779",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-5x3",
+            "value": 515900968,
+            "range": "± 860013",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-5x3",
+            "value": 19477771,
+            "range": "± 68612",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-15x9",
+            "value": 1834565533,
+            "range": "± 2409952",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-15x9",
+            "value": 76994055,
+            "range": "± 309770",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-20x11",
+            "value": 2505433330,
+            "range": "± 8806994",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-20x11",
+            "value": 96210053,
+            "range": "± 1556566",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-27x15",
+            "value": 3461510992,
+            "range": "± 8953751",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-27x15",
+            "value": 134498841,
+            "range": "± 1908735",
             "unit": "ns/iter"
           }
         ]
