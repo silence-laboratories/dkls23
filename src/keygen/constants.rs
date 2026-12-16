@@ -46,6 +46,9 @@ pub const QC_COMMITMENT_1_LABEL: Label = Label::new(VERSION, 107);
 /// This commitment is used to ensure participants are bound to their final values.
 pub const QC_COMMITMENT_2_LABEL: Label = Label::new(VERSION, 108);
 
+/// Label for the quorum change confirmation hash.
+pub const QC_CONFIRMATION_LABEL: Label = Label::new(VERSION, 109);
+
 /// Message tag for the first round of the DKG protocol.
 /// This message contains initial commitments and setup information.
 pub const DKG_MSG_R1: MessageTag = MessageTag::tag(1);
@@ -93,6 +96,9 @@ pub const QC_MSG_OT1: MessageTag = MessageTag::tag(15);
 /// Message tag for the second oblivious transfer message in the quorum change protocol.
 /// This message is used for secure information exchange.
 pub const QC_MSG_OT2: MessageTag = MessageTag::tag(16);
+
+/// Final confirmation broadcast: new parties -> all participants.
+pub const QC_MSG_R3: MessageTag = MessageTag::tag(17);
 
 /// Message tag used to communicate the final result of a keyshare creation or update operation.
 /// This message is sent after all protocol rounds are complete.

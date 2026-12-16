@@ -237,6 +237,15 @@ where
         )
         .await?;
 
+    let _r3 = relay
+        .ask_messages_from_slice(
+            &setup,
+            QC_MSG_R3,
+            setup.new_party_indices(),
+            false,
+        )
+        .await?;
+
     let sid_i = SessionId::new(rng.gen());
 
     let mut old_party_ids = Pairs::new();
@@ -337,11 +346,18 @@ where
         }
     }
 
-    let final_session_id: [u8; 32] = sid_i_list
-        .iter()
-        .fold(Sha256::new(), |hash, sid| hash.chain_update(sid))
-        .finalize()
-        .into();
+    let final_session_id: [u8; 32] = {
+        let mut h = Sha256::new();
+        h.update(QC_LABEL);
+        h.update([setup.new_threshold()]);
+        h.update(expected_public_key.to_bytes());
+        for (idx, sid) in sid_i_list.iter().enumerate() {
+            h.update((idx as u64).to_be_bytes());
+            h.update(sid);
+            h.update(commitment1_list[idx]);
+        }
+        h.finalize().into()
+    };
 
     // Old party_i sends p2p commit values to new parties
     let mut p_i_list: Pairs<Scalar, u8> = Pairs::new();
@@ -506,6 +522,26 @@ where
 
         // complete the protocol for an old party that is not in the list of new parties
         if !my_party_is_new {
+            let expected = hash_confirmation(
+                &setup,
+                &final_session_id,
+                &big_p_j_poly_list,
+                &keyshare.root_chain_code,
+            );
+
+            Round::new(_r3, QC_MSG_R3, relay)
+                .of_signed_messages(
+                    &setup,
+                    KeygenError::AbortProtocol,
+                    |h: &[u8; 32], _| {
+                        if h.ct_ne(&expected).into() {
+                            return Err(KeygenError::InvalidQuorumChange);
+                        }
+                        Ok(())
+                    },
+                )
+                .await?;
+
             return Ok(None);
         }
 
@@ -608,6 +644,13 @@ where
 
         big_p_j_poly_list
     };
+
+    let confirmation = hash_confirmation(
+        &setup,
+        &final_session_id,
+        &big_p_j_poly_list,
+        &root_chain_code,
+    );
 
     let mut big_p_poly = GroupPolynomial::identity(NEW_T);
 
@@ -891,6 +934,29 @@ where
         )
         .await?;
 
+    relay
+        .send(SignedMessage::build(
+            &setup.msg_id(None, QC_MSG_R3),
+            setup.message_ttl().as_secs() as _,
+            0,
+            setup.signer(),
+            |msg: &mut [u8; 32], _| *msg = confirmation,
+        ))
+        .await?;
+
+    Round::new(_r3, QC_MSG_R3, relay)
+        .of_signed_messages(
+            &setup,
+            KeygenError::AbortProtocol,
+            |h: &[u8; 32], _| {
+                if h.ct_ne(&confirmation).into() {
+                    return Err(KeygenError::InvalidQuorumChange);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+
     Ok(Some(new_keyshare))
 }
 
@@ -963,6 +1029,35 @@ fn hash_commitment_2(
     hasher.finalize().into()
 }
 
+fn hash_confirmation<S>(
+    setup: &S,
+    final_session_id: &[u8; 32],
+    big_p_j_poly_list: &Pairs<GroupPolynomial<ProjectivePoint>, usize>, // keyed by party index
+    root_chain_code: &[u8; 32],
+) -> [u8; 32]
+where
+    S: QuorumChangeSetupMessage<Keyshare, ProjectivePoint>,
+{
+    let mut h = Sha256::new();
+    h.update(QC_LABEL);
+    h.update(final_session_id);
+    h.update([setup.new_threshold()]);
+    for &idx in setup.new_party_indices() {
+        let id = setup.new_party_id(idx).unwrap();
+        h.update((idx as u64).to_be_bytes());
+        h.update([setup.new_participant_rank(id)]);
+    }
+    for &idx in setup.old_party_indices() {
+        h.update((idx as u64).to_be_bytes());
+        for point in big_p_j_poly_list.find_pair(idx).points() {
+            h.update(point.to_bytes());
+        }
+    }
+    h.update(root_chain_code);
+    h.update(QC_CONFIRMATION_LABEL);
+    h.finalize().into()
+}
+
 /// Processes message receivers for the quorum change protocol.
 ///
 /// This function handles the distribution of messages to the appropriate
@@ -1031,6 +1126,10 @@ where
                 setup.msg_id(Some(receiver_idx), QC_MSG_OT2),
                 receiver,
             );
+        }
+
+        if my_party_is_new {
+            msg_receiver(setup.msg_id(None, QC_MSG_R3), receiver);
         }
     })
 }
