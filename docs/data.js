@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797325808170,
+  "lastUpdate": 1797401574460,
   "repoUrl": "https://github.com/silence-laboratories/dkls23",
   "entries": {
     "Rust Benchmark": [
@@ -4541,6 +4541,102 @@ window.BENCHMARK_DATA = {
             "name": "dsg-27x15",
             "value": 134949582,
             "range": "± 542984",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "khomenko.vlad7@gmail.com",
+            "name": "Vladyslav Khomenko",
+            "username": "eclipse7"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "363e22eaafb69b6f673ec24f1f213b9b96d82692",
+          "message": "Merge pull request #33 from silence-laboratories/fix/security-audit-low\n\nfix: harden input validation, key export and secret handling",
+          "timestamp": "2026-12-16T07:56:19+02:00",
+          "tree_id": "4715fbc33a80ee0a43fa2a283cac5e6bba811149",
+          "url": "https://github.com/silence-laboratories/dkls23/commit/363e22eaafb69b6f673ec24f1f213b9b96d82692"
+        },
+        "date": 1797401570509,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "dkg-2x2",
+            "value": 92948382,
+            "range": "± 7028678",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-2x2",
+            "value": 7092309,
+            "range": "± 549082",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-3x2",
+            "value": 183753775,
+            "range": "± 5201580",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-3x2",
+            "value": 7061226,
+            "range": "± 515454",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-5x3",
+            "value": 367340339,
+            "range": "± 18419961",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-5x3",
+            "value": 13857654,
+            "range": "± 124506",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-15x9",
+            "value": 1303316342,
+            "range": "± 66792236",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-15x9",
+            "value": 54802144,
+            "range": "± 426940",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-20x11",
+            "value": 1784230594,
+            "range": "± 62607090",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-20x11",
+            "value": 68637446,
+            "range": "± 2382571",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dkg-27x15",
+            "value": 2513096060,
+            "range": "± 96563815",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dsg-27x15",
+            "value": 96052520,
+            "range": "± 2129110",
             "unit": "ns/iter"
           }
         ]
