@@ -3,9 +3,18 @@
 
 use std::cmp::Ord;
 
+use zeroize::Zeroize;
+
 /// Small ordered set of pairs.
 #[derive(Default, Debug)]
 pub struct Pairs<T, I = u8>(Vec<(I, T)>);
+
+impl<T: Zeroize, I> Zeroize for Pairs<T, I> {
+    fn zeroize(&mut self) {
+        self.0.iter_mut().for_each(|(_, v)| v.zeroize());
+        self.0.clear();
+    }
+}
 
 impl<T: Clone> Clone for Pairs<T> {
     fn clone(&self) -> Self {

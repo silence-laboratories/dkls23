@@ -13,14 +13,14 @@
 //! operations and alignment requirements. All structures are marked with
 //! `#[repr(C)]` to guarantee a stable memory layout.
 
-use k256::{ProjectivePoint, Scalar};
+use k256::{elliptic_curve::Group, ProjectivePoint, Scalar};
 
 use sl_oblivious::{rvole::RVOLEOutput, soft_spoken::Round1Output};
 
 use bytemuck::{AnyBitPattern, NoUninit};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use crate::proto::{PointBytes, ScalarBytes};
+use crate::proto::{decode_point, decode_scalar, PointBytes, ScalarBytes};
 
 /// Message type for the first round of the signature generation protocol
 ///
@@ -186,6 +186,39 @@ pub struct PreSign {
 
     /// Party ID
     pub(crate) party_id: u8,
+}
+
+impl PreSign {
+    /// Size in bytes of a serialized pre-signature.
+    pub const SIZE: usize = core::mem::size_of::<PreSign>();
+
+    /// Returns the serialized pre-signature.
+    pub fn as_bytes(&self) -> &[u8] {
+        bytemuck::bytes_of(self)
+    }
+
+    /// Deserializes and validates a pre-signature.
+    ///
+    /// Returns `None` if the length is wrong or any field is not a valid
+    /// canonical scalar or a non-identity point.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let pre: PreSign = bytemuck::try_pod_read_unaligned(bytes).ok()?;
+        pre.is_valid().then_some(pre)
+    }
+
+    /// Checks that every field decodes: canonical scalars and
+    /// non-identity points.
+    pub(crate) fn is_valid(&self) -> bool {
+        let non_identity = |p: &PointBytes| {
+            decode_point(p).is_some_and(|p| !bool::from(p.is_identity()))
+        };
+
+        decode_scalar(&self.s_0).is_some()
+            && decode_scalar(&self.s_1).is_some()
+            && decode_scalar(&self.phi_i).is_some()
+            && non_identity(&self.r)
+            && non_identity(&self.public_key)
+    }
 }
 
 /// Partial signature from a single party

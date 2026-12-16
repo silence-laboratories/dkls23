@@ -11,6 +11,11 @@ use signature::{Keypair, SignatureEncoding, Signer, Verifier};
 /// This type is used when no actual signature is needed, but the type system
 /// requires a signature type. It implements `SignatureEncoding` with an empty
 /// byte array representation.
+///
+/// # Security
+///
+/// Disables message authentication. See [`NoVerifyingKey`] for when this is
+/// safe to use.
 #[derive(Clone)]
 pub struct NoSignature;
 
@@ -53,6 +58,11 @@ impl TryInto<[u8; 0]> for NoSignature {
 /// This type is used when no actual signing is needed, but the type system
 /// requires a signing key type. It implements `Signer<NoSignature>` and always
 /// returns `NoSignature` when signing.
+///
+/// # Security
+///
+/// Disables message authentication. See [`NoVerifyingKey`] for when this is
+/// safe to use.
 pub struct NoSigningKey;
 
 impl Signer<NoSignature> for NoSigningKey {
@@ -111,9 +121,21 @@ impl<T: Keypair> Keypair for ArcSigner<T> {
 
 /// A verifying key that always succeeds verification.
 /// This type is used when no actual verification is needed, but the type system
-/// requires a verifying key type. It's typically used when secure transport is
-/// already in place and message authenticity doesn't need to be verified.
-/// The inner `Vec<u8>` is used as an identity ID.
+/// requires a verifying key type. The inner `Vec<u8>` is used as an identity ID.
+///
+/// # Security
+///
+/// With `NoSigningKey` / `NoVerifyingKey` / `NoSignature`, broadcast and
+/// abort messages are not authenticated. The parties' X25519 encryption keys
+/// are exchanged in broadcast messages, so whoever can modify messages in
+/// transit, including the message relay, can replace those keys, read and
+/// re-encrypt all peer-to-peer messages, and learn every key share and the
+/// private key.
+///
+/// These types are safe only if every pair of parties is connected by a
+/// mutually authenticated end-to-end channel that the relay cannot modify.
+/// TLS between a party and the relay is not sufficient. Otherwise use a real
+/// signature scheme (for example Ed25519) with one verifying key per party.
 #[derive(Clone)]
 pub struct NoVerifyingKey(Vec<u8>);
 

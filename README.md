@@ -254,6 +254,8 @@ cargo run --example refresh
 
 </table>
 
+Sender authenticity is provided only when the setup messages are configured with a real signature scheme. The default setup types disable it; see [Message Authentication and Setup Types](#message-authentication-and-setup-types).
+
 ## Security
 
 ### Randomness and Seed Security Considerations
@@ -364,6 +366,79 @@ All pre-signatures associated with the previous key share MUST be discarded.
 If private key compromise cannot be ruled out, Key Refresh alone is insufficient, and a new signing key MUST be generated.
 
 The integrating application is responsible for enforcing these security requirements. The library does not manage application-wide session cancellation, persistent party bans, or party reinstatement.
+
+### Message Authentication and Setup Types
+
+Every setup message type is generic over a signing key, a verifying key and a signature type. Broadcast and abort messages are authenticated with this signature scheme. The parties' X25519 encryption keys, which protect all peer-to-peer messages, are exchanged in these broadcast messages, so the security of the peer-to-peer channels depends on it as well.
+
+**The default type parameters `NoSigningKey`, `NoVerifyingKey` and `NoSignature` disable message authentication.** All examples and tests use them. With these types, anyone who can modify messages in transit, including the message relay, can replace the parties' encryption keys during key generation, read and re-encrypt all peer-to-peer messages, and learn every key share and the private key. TLS between a party and the relay does not prevent this, because the relay itself is the attacker.
+
+Applications integrating this library MUST either:
+
+- **Use a real signature scheme** (for example Ed25519), with a distinct signing key per party and the verifying keys of all parties distributed over an authenticated channel before the protocol starts; or
+- **Use the `No*` types only** if every pair of parties is connected by a mutually authenticated end-to-end channel that the relay cannot read or modify.
+
+The library does not enforce this choice. Using the default types over an untrusted relay or network voids the security of all protocols in this library.
+
+### Message Delivery, Timeouts and Relay Requirements
+
+Protocol messages are addressed by a message ID derived from the instance ID, the sender's and receiver's verifying keys, and the message tag. These values are not secret, so any party that can publish to the relay can compute the ID of any message in a session.
+
+If a message with a valid ID but invalid content (wrong size, invalid signature or failed decryption) reaches a party before the genuine one, the library discards it and keeps waiting for that ID. It does not ask the relay for the ID again. The protocol functions have no local deadline.
+
+**A relay that keeps only the first message published under an ID (as the bundled relays do) never delivers the genuine message in this case, and the session waits until the relay or the caller gives up.**
+
+With real message signing keys this affects liveness only: a forged message is rejected by signature or authenticated-encryption checks and is never used in the computation. With the unauthenticated `NoSigningKey` / `NoVerifyingKey` setup types, broadcast messages are not authenticated, and a forged message of the correct size is accepted as genuine (see [Message Authentication and Setup Types](#message-authentication-and-setup-types)).
+
+Applications integrating this library MUST:
+
+- **Bound every protocol execution with a timeout**, for example `tokio::time::timeout(duration, keygen::run(setup, seed, relay))`. The message TTL in the setup limits how long the relay keeps a message, not how long a party waits for it.
+- **Treat a timeout as a failed execution.** Dropping the protocol future is safe. A retry MUST use a fresh seed and, for signing, a fresh pre-signature (see the sections above).
+- **Restrict who can publish to the relay**, by authenticating connections or by verifying the sender of each message before storing it, so that only session participants can publish under the session's message IDs.
+
+The library does not enforce timeouts or relay access control. These are the responsibility of the integrating application and of the relay implementation.
+
+### Key Export Authorization
+
+`export_keyshare` encrypts a party's secret share to a receiver's public key. Once the receiver has threshold-many shares, it learns the full private key.
+
+The library does not decide who may receive an export. Before exporting, each party MUST verify that the receiver key belongs to an authorized recipient and that the export was approved by the policy that governs the key.
+
+Export messages are encrypted but not signed. The receiver verifies every share against the public shares stored in its own key share and fails the export with `KeyExportError::InvalidMessage` if any share does not match, has an out-of-range or repeated party id, or cannot be decrypted. Anyone who can publish to the relay can submit a message to an export slot, so such a failure is not proof that a particular party misbehaved.
+
+### Memory Hygiene
+
+The library wipes the following secret material when it is no longer needed:
+
+- `Keyshare` and `KeyshareForRefresh` (zeroized on drop).
+- Partial signatures produced during signing.
+- Received encrypted protocol messages, after decryption.
+- X25519 secret keys and the derived message encryption keys.
+- Intermediate secret values of key generation, key refresh, quorum change and signing: secret shares and additive shares, nonce shares, MtA inputs and outputs, and the pre-signature components before encoding.
+- The secret shares collected by `receive_keyshares`.
+
+The following secret material is **not** wiped and may remain in freed memory after a protocol execution:
+
+- The caller-provided `Seed` and the RNG state derived from it, from which all secrets of that execution can be regenerated.
+- The non-constant coefficients of the secret polynomial in key generation, key refresh and quorum change. The polynomial type does not support zeroization; only its constant term is wiped.
+- `PreSign` values. `PreSign` implements `Zeroize`, but is `Copy` and is not wiped automatically on drop.
+- The private key returned by `receive_keyshares`, which belongs to the caller.
+
+Even where the library wipes a value, Rust does not guarantee that no other copies exist on the stack, in registers or in reallocated buffers. Zeroization limits the time secret material stays in memory; it does not make it inaccessible.
+
+#### Threat Model
+
+Protection against an attacker who can read the memory of the process (core dumps, swap, hibernation files, memory disclosure bugs, debuggers) is outside the security goals of this library. Such an attacker can read the `Keyshare` itself, which stays in memory for as long as the application uses it. Wiping short-lived intermediate values reduces how long secret material stays in memory, but does not remove this exposure.
+
+#### Application-Level Requirements
+
+Applications that handle key shares SHOULD:
+
+- Disable core dumps for processes that hold key shares (e.g. `RLIMIT_CORE = 0`, `prctl(PR_SET_DUMPABLE, 0)` on Linux).
+- Use encrypted swap or no swap, or lock the relevant memory with `mlock`.
+- Run protocol executions in a dedicated, isolated process with no untrusted code.
+- Wrap seeds, exported private keys and serialized key material in `zeroize::Zeroizing` and wipe them after use.
+- Use an HSM or a trusted execution environment where the deployment requires protection against memory disclosure.
 
 ### Vulnerability Reporting
 If you discover a vulnerability, please follow the instructions in [SECURITY](SECURITY.md).
